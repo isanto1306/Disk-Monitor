@@ -6,8 +6,8 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 ## Current development versions
 
-- Backend: `0.22.44-beta.1`
-- Frontend: `0.32.106-beta.1`
+- Backend: `0.22.44-beta.2`
+- Frontend: `0.32.106-beta.2`
 
 ## Docker image
 
@@ -25,7 +25,7 @@ ghcr.io/isanto1306/disk-monitor:latest
 - Beta live power estimate on drive cards: manufacturer-profile estimates for supported SATA HDD/SSD models and controller-reported NVMe power-state limits; values are explicitly estimates/limits, not electrical measurements
 - Online power-profile catalog: Disk Monitor checks a centrally maintained GitHub catalog at startup and every 24 hours, stores a local cache, and continues offline with cached/bundled profiles
 - USB detail view shows negotiated link speed and the USB descriptor Maximum Power value; Maximum Power is explicitly not treated as a live electrical measurement
-- SATA detail view shows negotiated link speed, device capability from cached SMART identification, kernel speed limit and ATA port; NVMe detail view shows negotiated and controller-supported PCIe speed and lane width. Link diagnostics are read-only, cached for 30 seconds, and not throughput measurements. A lower negotiated rate may reflect normal host limitations.
+- SATA detail view shows negotiated link speed, device capability from cached SMART identification, kernel speed limit and ATA port; NVMe detail view shows negotiated and controller-supported PCIe speed and lane width. Link diagnostics are read-only, cached for 30 seconds, and not throughput measurements. A lower negotiated rate may reflect normal host limitations. The kernel SATA speed limit is displayed only when a numeric value is available.
 - Persistent standby/active-since timestamps after an observed power-state transition
 - SMART health, temperature and detailed SMART attributes
 - SMART history with date, time and value hover details for available metrics
