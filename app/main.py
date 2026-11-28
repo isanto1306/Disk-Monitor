@@ -2384,6 +2384,89 @@ def get_device_transport(
     return "unknown"
 
 
+# Link capabilities and negotiated rates from host sysfs only.
+# Never issue an ATA/NVMe command for this diagnostic.
+_interface_link_cache = {}
+
+
+def get_interface_link_info(device_path, transport, smart):
+    if transport not in ("ata", "nvme"):
+        return None
+
+    try:
+        resolved = (device_path / "device").resolve()
+        key = (str(device_path), str(resolved), transport)
+        now = time.monotonic()
+        cached = _interface_link_cache.get(key)
+
+        if cached and now - cached[0] < 30:
+            info = dict(cached[1])
+        else:
+            info = {}
+            if transport == "ata":
+                port = next(
+                    (p.name for p in [resolved, *resolved.parents]
+                     if re.fullmatch(r"ata[0-9]+", p.name)),
+                    None
+                )
+                if port:
+                    link = SYS_BLOCK.parent / "class" / "ata_link" / ("link" + port[3:])
+                    def rate(name):
+                        raw = read_file(link / name) or ""
+                        match = re.fullmatch(r"([0-9.]+)\s*Gbps", raw, re.I)
+                        return float(match.group(1)) if match else None
+
+                    info = {
+                        "kind": "sata",
+                        "port": port,
+                        "current_gbps": rate("sata_spd"),
+                        "limit_gbps": rate("sata_spd_limit"),
+                        "hardware_limit_gbps": rate("hw_sata_spd_limit"),
+                    }
+            else:
+                for p in [resolved, *resolved.parents]:
+                    if not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{2}:[0-9a-fA-F]{2}\.[0-7]", p.name):
+                        continue
+                    # Only the NVMe endpoint; never substitute an upstream bridge.
+                    pci_class = read_file(p / "class")
+                    if not pci_class or not pci_class.lower().startswith("0x0108"):
+                        break
+
+                    def pcie_rate(name):
+                        match = re.match(r"([0-9.]+)\s*GT/s", read_file(p / name) or "", re.I)
+                        return float(match.group(1)) if match else None
+
+                    def lanes(name):
+                        raw = read_file(p / name) or ""
+                        return int(raw) if raw.isdigit() and int(raw) > 0 else None
+
+                    info = {
+                        "kind": "pcie",
+                        "port": p.name,
+                        "current_gts": pcie_rate("current_link_speed"),
+                        "max_gts": pcie_rate("max_link_speed"),
+                        "current_lanes": lanes("current_link_width"),
+                        "max_lanes": lanes("max_link_width"),
+                    }
+                    break
+
+            if len(_interface_link_cache) >= 256:
+                _interface_link_cache.clear()
+            _interface_link_cache[key] = (now, dict(info))
+
+        if not info:
+            return None
+
+        if transport == "ata":
+            # Cached SMART identification, not a new SMART query.
+            interface = str((smart or {}).get("interface_version") or "")
+            match = re.search(r"([0-9.]+)\s*Gb/s", interface.split("(current:", 1)[0], re.I)
+            info["max_gbps"] = float(match.group(1)) if match else None
+        return info
+    except (OSError, ValueError, TypeError):
+        return None
+
+
 def get_usb_link_info(
     device_path
 ):
@@ -10690,6 +10773,8 @@ def get_disks():
                     if transport == "usb"
                     else None
                 ),
+
+                "interface_link": get_interface_link_info(device_path, transport, smart),
 
                 "model": model,
 
