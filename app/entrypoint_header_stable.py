@@ -13,8 +13,8 @@ import email_notifications
 
 
 app = entrypoint.app
-app.version = "0.22.44-beta.3"
-entrypoint.main.app.version = "0.22.44-beta.3"
+app.version = "0.22.44-beta.4"
+entrypoint.main.app.version = "0.22.44-beta.4"
 
 email_notifications.install(app, entrypoint.main)
 
@@ -416,7 +416,7 @@ if _original_disks_route is not None:
 if entrypoint._index_html is not None:
     entrypoint._index_html = entrypoint._index_html.replace(
         '"v0.32.86"',
-        '"v0.32.106-beta.3"',
+        '"v0.32.106-beta.4"',
         1,
     )
 
@@ -1834,48 +1834,68 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
     power_energy_history_patch = r"""
 <style id="disk-monitor-power-energy-history-beta12-style">
 .smart-history-power-energy-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     align-items: center;
-    justify-content: space-between;
-    gap: 18px;
-    margin: -2px 0 16px;
-    padding: 12px 14px;
+    gap: 5px 14px;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    margin: 0 0 12px;
+    padding: 8px 12px;
     border: 1px solid rgba(67, 87, 107, .38);
     border-radius: 9px;
     background: rgba(25, 38, 50, .58);
 }
-
-.smart-history-power-energy-copy {
+.smart-history-power-energy-label,
+.smart-history-energy-cost-label {
     min-width: 0;
-}
-
-.smart-history-power-energy-label {
     color: var(--muted);
     font-size: 10.5px;
     font-weight: 700;
     text-transform: uppercase;
+    overflow-wrap: anywhere;
 }
-
-.smart-history-power-energy-since {
-    margin-top: 4px;
-    color: var(--muted);
-    font-size: 10.5px;
-    line-height: 1.35;
-}
-
-.smart-history-power-energy-value {
-    flex: 0 0 auto;
+.smart-history-power-energy-value,
+.smart-history-energy-cost-value {
+    min-width: 0;
     color: #e3ebf1;
     font-size: 17px;
     font-weight: 760;
-    white-space: nowrap;
+    line-height: 1.2;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
-
+.smart-history-power-energy-footer {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 3px 12px;
+    min-width: 0;
+    margin-top: 2px;
+    padding-top: 5px;
+    border-top: 1px solid rgba(67, 87, 107, .38);
+}
+.smart-history-power-energy-footer:empty { display: none; }
+.smart-history-power-energy-since,
+.smart-history-energy-cost-note {
+    min-width: 0;
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.smart-history-energy-cost-note {
+    margin-inline-start: auto;
+    text-align: right;
+}
 @media (max-width: 560px) {
     .smart-history-power-energy-row {
-        align-items: flex-start;
-        flex-direction: column;
-        gap: 7px;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 5px 8px;
+        padding: 8px 10px;
     }
 }
 </style>
@@ -2080,82 +2100,29 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
         row.className =
             "smart-history-power-energy-row";
 
-        const copy = document.createElement(
-            "div"
+        const label = document.createElement("div");
+        label.className = "smart-history-power-energy-label";
+        label.textContent = powerEnergyText("label");
+
+        const value = document.createElement("div");
+        value.className = "smart-history-power-energy-value";
+        value.textContent = energy && energy.available
+            ? formatPowerEnergy(energy)
+            : powerEnergyText("noData");
+
+        const footer = document.createElement("div");
+        footer.className = "smart-history-power-energy-footer";
+        const recordingStart = formatRecordingStart(
+            energy && energy.recording_started_at
         );
-
-        copy.className =
-            "smart-history-power-energy-copy";
-
-        const label = document.createElement(
-            "div"
-        );
-
-        label.className =
-            "smart-history-power-energy-label";
-
-        label.textContent =
-            powerEnergyText(
-                "label"
-            );
-
-        copy.appendChild(
-            label
-        );
-
-        const recordingStart =
-            formatRecordingStart(
-                energy
-                && energy.recording_started_at
-            );
-
         if (recordingStart) {
-            const since =
-                document.createElement(
-                    "div"
-                );
-
-            since.className =
-                "smart-history-power-energy-since";
-
-            since.textContent = (
-                powerEnergyText(
-                    "since"
-                )
-                + " "
-                + recordingStart
-            );
-
-            copy.appendChild(
-                since
-            );
+            const since = document.createElement("div");
+            since.className = "smart-history-power-energy-since";
+            since.textContent = powerEnergyText("since") + " " + recordingStart;
+            footer.appendChild(since);
         }
 
-        const value = document.createElement(
-            "div"
-        );
-
-        value.className =
-            "smart-history-power-energy-value";
-
-        value.textContent = (
-            energy
-            && energy.available
-                ? formatPowerEnergy(
-                    energy
-                )
-                : powerEnergyText(
-                    "noData"
-                )
-        );
-
-        row.appendChild(
-            copy
-        );
-
-        row.appendChild(
-            value
-        );
+        row.append(label, value, footer);
 
         ranges.insertAdjacentElement(
             "afterend",
@@ -2278,12 +2245,6 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
     padding:9px; border-radius:6px; margin-top:8px; cursor:pointer;
 }
 .energy-tariff-save:disabled {opacity:.55;cursor:default;}
-.smart-history-energy-cost {
-    display:flex; flex-wrap:wrap; align-items:baseline; gap:5px 10px; margin-top:8px;
-}
-.smart-history-energy-cost-label {color:var(--muted);font-size:10.5px;font-weight:700;text-transform:uppercase;}
-.smart-history-energy-cost-value {font-size:17px;font-weight:760;color:#e3ebf1;}
-.smart-history-energy-cost-note {color:var(--muted);font-size:10.5px;line-height:1.35;flex-basis:100%;}
 </style>
 <script id="disk-monitor-energy-tariff-beta3">
 (() => {
@@ -2382,12 +2343,11 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
         previousRender.apply(this,arguments);
         if (!historyVisible()) return;
         fetchTariff();
-        const copy = document.querySelector("#smartHistoryModalBody .smart-history-power-energy-copy");
-        if (!copy) return;
-        copy.querySelectorAll(".smart-history-energy-cost").forEach(e=>e.remove());
+        const row = document.querySelector("#smartHistoryModalBody .smart-history-power-energy-row");
+        const footer = row?.querySelector(".smart-history-power-energy-footer");
+        if (!row || !footer) return;
+        row.querySelectorAll(".smart-history-energy-cost-label, .smart-history-energy-cost-value, .smart-history-energy-cost-note").forEach(e=>e.remove());
         const energy = state.smartHistoryCache?.[smartHistoryKey(state.smartHistoryModalDevice,state.smartHistoryRange)]?.power_energy;
-        const row = document.createElement("div");
-        row.className = "smart-history-energy-cost";
         const label = document.createElement("span");
         label.className = "smart-history-energy-cost-label";
         label.textContent = tr(3);
@@ -2398,13 +2358,15 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
         if (tariff && validPrice(tariff.price_per_kwh) && energy?.available && typeof energy.energy_wh === "number" && Number.isFinite(energy.energy_wh) && energy.energy_wh >= 0) {
             const cost = energy.energy_wh / 1000 * tariff.price_per_kwh;
             value.textContent = "≈ " + new Intl.NumberFormat(lang(),{style:"currency",currency:tariff.currency}).format(cost);
-            note.textContent = new Intl.NumberFormat(lang(),{style:"currency",currency:tariff.currency,maximumFractionDigits:6}).format(tariff.price_per_kwh) + "/kWh · " + tr(5);
+            note.textContent = new Intl.NumberFormat(lang(),{style:"currency",currency:tariff.currency,maximumFractionDigits:6}).format(tariff.price_per_kwh) + "/kWh";
+            note.title = tr(5);
         } else {
             value.textContent = "—";
             note.textContent = tariff && tariff.price_per_kwh === null ? tr(4) : tr(9);
         }
-        row.append(label,value,note);
-        copy.append(row);
+        row.insertBefore(label,footer);
+        row.insertBefore(value,footer);
+        footer.appendChild(note);
     };
     if (typeof updateLanguage === "function") {
         const previousLanguage = updateLanguage;
