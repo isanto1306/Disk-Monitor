@@ -26722,6 +26722,8 @@ const hitPoints = pointPositions.map(
 
         document.documentElement.lang =
             state.language;
+
+        updateSmartFullCheckTexts();
 document.getElementById(
             "loginSubtitle"
         ).textContent =
@@ -27819,11 +27821,19 @@ document.getElementById(
                 "smartFullCheckStart"
             );
 
-        if (!smartCheckStartButton.disabled) {
+        if (lastSmartFullCheckState) {
+            renderSmartFullCheckState(lastSmartFullCheckState);
+        }
+        else {
+            smartCheckStartButton.textContent = t(
+                smartCheckStartButton.disabled
+                    ? "smartFullCheckRunning"
+                    : "smartFullCheckStart"
+            );
 
-            smartCheckStartButton.textContent =
-                t("smartFullCheckStart");
-
+            if (smartFullCheckLocalProgress) {
+                setSmartFullCheckProgress(0, t(smartFullCheckLocalProgress));
+            }
         }
 
         document.getElementById(
@@ -27964,6 +27974,8 @@ document.getElementById(
 
 
     let smartFullCheckPollTimer = null;
+    let lastSmartFullCheckState = null;
+    let smartFullCheckLocalProgress = null;
 
 
     function stopSmartFullCheckPolling() {
@@ -28753,13 +28765,9 @@ document.getElementById(
     }
 
 
-    function applySmartFullCheckState(
+    function renderSmartFullCheckState(
         checkState
     ) {
-
-        if (!checkState) {
-            return;
-        }
 
         updateSmartCheckHeaderStatus(
             checkState
@@ -28881,9 +28889,22 @@ document.getElementById(
             checkState
         );
 
+    }
+
+
+    function applySmartFullCheckState(checkState) {
+
+        if (!checkState) {
+            return;
+        }
+
+        lastSmartFullCheckState = checkState;
+        smartFullCheckLocalProgress = null;
+        renderSmartFullCheckState(checkState);
+
         if (
             !checkState.running
-            && percent >= 100
+            && Number(checkState.percent) >= 100
         ) {
 
             stopSmartFullCheckPolling();
@@ -28990,13 +29011,9 @@ document.getElementById(
                     "smartFullCheckRunning"
                 );
 
-            setSmartFullCheckProgress(
-                0,
-                t(
-                    "smartFullCheckProgressReady"
-                ),
-                false
-            );
+            lastSmartFullCheckState = null;
+            smartFullCheckLocalProgress = "smartFullCheckProgressReady";
+            setSmartFullCheckProgress(0, t(smartFullCheckLocalProgress));
 
             try {
 
@@ -29039,15 +29056,11 @@ document.getElementById(
                     error
                 );
 
-                setSmartFullCheckProgress(
-                    0,
-                    t(
-                        "smartFullCheckProgressError"
-                    ),
-                    false
-                );
+                smartFullCheckLocalProgress = "smartFullCheckProgressError";
+                setSmartFullCheckProgress(0, t(smartFullCheckLocalProgress));
 
                 startButton.disabled = false;
+                startButton.textContent = t("smartFullCheckStart");
 
             }
 

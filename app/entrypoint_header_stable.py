@@ -4,7 +4,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Request
+from fastapi import Request, HTTPException
+from pydantic import BaseModel, Field
 from fastapi.routing import APIRoute
 
 import entrypoint
@@ -12,10 +13,60 @@ import email_notifications
 
 
 app = entrypoint.app
-app.version = "0.22.43"
-entrypoint.main.app.version = "0.22.43"
+app.version = "0.22.44"
+entrypoint.main.app.version = "0.22.44"
 
 email_notifications.install(app, entrypoint.main)
+
+
+
+# Shared electricity tariff, separate from historical energy samples.
+ENERGY_TARIFF_FILE = Path("/app/cache/energy_tariff.json")
+ENERGY_TARIFF_LOCK = threading.Lock()
+ENERGY_CURRENCIES = frozenset(
+    "EUR USD GBP CHF CAD AUD NZD SEK NOK DKK PLN CZK HUF RON TRY BRL MXN JPY CNY INR KRW ZAR SGD HKD AED SAR BGN ISK ILS".split()
+)
+
+
+class EnergyTariffRequest(BaseModel):
+    price_per_kwh: float | None = Field(default=None, ge=0, le=1000000, allow_inf_nan=False)
+    currency: str = "EUR"
+
+
+def _read_energy_tariff():
+    if not ENERGY_TARIFF_FILE.exists():
+        return {"price_per_kwh": None, "currency": "EUR"}
+    try:
+        value = EnergyTariffRequest(**json.loads(ENERGY_TARIFF_FILE.read_text(encoding="utf-8")))
+        if value.currency not in ENERGY_CURRENCIES:
+            raise ValueError("Invalid currency")
+        return {"price_per_kwh": value.price_per_kwh, "currency": value.currency}
+    except (OSError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=500, detail="Cannot read electricity tariff") from exc
+
+
+@app.get("/api/settings/energy-tariff")
+def get_energy_tariff(request: Request):
+    entrypoint.main.require_auth(request)
+    with ENERGY_TARIFF_LOCK:
+        return _read_energy_tariff()
+
+
+@app.put("/api/settings/energy-tariff")
+def save_energy_tariff(payload: EnergyTariffRequest, request: Request):
+    entrypoint.main.require_auth(request)
+    if payload.currency not in ENERGY_CURRENCIES:
+        raise HTTPException(status_code=400, detail="Unsupported currency")
+    data = {"price_per_kwh": payload.price_per_kwh, "currency": payload.currency}
+    with ENERGY_TARIFF_LOCK:
+        tmp = ENERGY_TARIFF_FILE.with_suffix(".tmp")
+        try:
+            ENERGY_TARIFF_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(data, allow_nan=False), encoding="utf-8")
+            tmp.replace(ENERGY_TARIFF_FILE)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail="Cannot save electricity tariff") from exc
+    return data
 
 
 STANDBY_SINCE_STATE_FILE = Path(
@@ -365,7 +416,7 @@ if _original_disks_route is not None:
 if entrypoint._index_html is not None:
     entrypoint._index_html = entrypoint._index_html.replace(
         '"v0.32.86"',
-        '"v0.32.105"',
+        '"v0.32.106"',
         1,
     )
 
@@ -1783,48 +1834,68 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
     power_energy_history_patch = r"""
 <style id="disk-monitor-power-energy-history-beta12-style">
 .smart-history-power-energy-row {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     align-items: center;
-    justify-content: space-between;
-    gap: 18px;
-    margin: -2px 0 16px;
-    padding: 12px 14px;
+    gap: 5px 14px;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    margin: 0 0 12px;
+    padding: 8px 12px;
     border: 1px solid rgba(67, 87, 107, .38);
     border-radius: 9px;
     background: rgba(25, 38, 50, .58);
 }
-
-.smart-history-power-energy-copy {
+.smart-history-power-energy-label,
+.smart-history-energy-cost-label {
     min-width: 0;
-}
-
-.smart-history-power-energy-label {
     color: var(--muted);
     font-size: 10.5px;
     font-weight: 700;
     text-transform: uppercase;
+    overflow-wrap: anywhere;
 }
-
-.smart-history-power-energy-since {
-    margin-top: 4px;
-    color: var(--muted);
-    font-size: 10.5px;
-    line-height: 1.35;
-}
-
-.smart-history-power-energy-value {
-    flex: 0 0 auto;
+.smart-history-power-energy-value,
+.smart-history-energy-cost-value {
+    min-width: 0;
     color: #e3ebf1;
     font-size: 17px;
     font-weight: 760;
-    white-space: nowrap;
+    line-height: 1.2;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
 }
-
+.smart-history-power-energy-footer {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 3px 12px;
+    min-width: 0;
+    margin-top: 2px;
+    padding-top: 5px;
+    border-top: 1px solid rgba(67, 87, 107, .38);
+}
+.smart-history-power-energy-footer:empty { display: none; }
+.smart-history-power-energy-since,
+.smart-history-energy-cost-note {
+    min-width: 0;
+    color: var(--muted);
+    font-size: 10.5px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.smart-history-energy-cost-note {
+    margin-inline-start: auto;
+    text-align: right;
+}
 @media (max-width: 560px) {
     .smart-history-power-energy-row {
-        align-items: flex-start;
-        flex-direction: column;
-        gap: 7px;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 5px 8px;
+        padding: 8px 10px;
     }
 }
 </style>
@@ -2029,82 +2100,29 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
         row.className =
             "smart-history-power-energy-row";
 
-        const copy = document.createElement(
-            "div"
+        const label = document.createElement("div");
+        label.className = "smart-history-power-energy-label";
+        label.textContent = powerEnergyText("label");
+
+        const value = document.createElement("div");
+        value.className = "smart-history-power-energy-value";
+        value.textContent = energy && energy.available
+            ? formatPowerEnergy(energy)
+            : powerEnergyText("noData");
+
+        const footer = document.createElement("div");
+        footer.className = "smart-history-power-energy-footer";
+        const recordingStart = formatRecordingStart(
+            energy && energy.recording_started_at
         );
-
-        copy.className =
-            "smart-history-power-energy-copy";
-
-        const label = document.createElement(
-            "div"
-        );
-
-        label.className =
-            "smart-history-power-energy-label";
-
-        label.textContent =
-            powerEnergyText(
-                "label"
-            );
-
-        copy.appendChild(
-            label
-        );
-
-        const recordingStart =
-            formatRecordingStart(
-                energy
-                && energy.recording_started_at
-            );
-
         if (recordingStart) {
-            const since =
-                document.createElement(
-                    "div"
-                );
-
-            since.className =
-                "smart-history-power-energy-since";
-
-            since.textContent = (
-                powerEnergyText(
-                    "since"
-                )
-                + " "
-                + recordingStart
-            );
-
-            copy.appendChild(
-                since
-            );
+            const since = document.createElement("div");
+            since.className = "smart-history-power-energy-since";
+            since.textContent = powerEnergyText("since") + " " + recordingStart;
+            footer.appendChild(since);
         }
 
-        const value = document.createElement(
-            "div"
-        );
-
-        value.className =
-            "smart-history-power-energy-value";
-
-        value.textContent = (
-            energy
-            && energy.available
-                ? formatPowerEnergy(
-                    energy
-                )
-                : powerEnergyText(
-                    "noData"
-                )
-        );
-
-        row.appendChild(
-            copy
-        );
-
-        row.appendChild(
-            value
-        );
+        row.append(label, value, footer);
 
         ranges.insertAdjacentElement(
             "afterend",
@@ -2132,4 +2150,237 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
             power_energy_history_patch
             + "\n</body>",
             1,
+        )
+
+
+    interface_link_beta106_patch = r"""
+
+<script id="disk-monitor-interface-link-beta106">
+(() => {
+    if (typeof renderDiskDetails !== "function" || typeof escapeHtml !== "function") return;
+    const previous = renderDiskDetails;
+    const labels = {
+        de: ["SATA-Port","Aktuelle SATA-Geschwindigkeit","Max. SATA-Geschwindigkeit (Laufwerk)","SATA-Geschwindigkeitslimit (Kernel)","PCIe-Adresse","Aktuelle PCIe-Verbindung","Max. PCIe-Verbindung (Controller)","Nicht verfügbar","Die Verbindung liegt unter der Gerätefähigkeit oder ist begrenzt. Das kann auch durch den Anschluss bedingt sein.","Ausgehandelte Schnittstellengeschwindigkeit, kein Durchsatz."],
+        en: ["SATA port","Current SATA link speed","Max. SATA speed (drive)","SATA speed limit (kernel)","PCIe address","Current PCIe link","Max. PCIe link (controller)","Unavailable","Link below device capability or limited. This can also be due to the host connection.","Negotiated interface speed, not throughput."],
+        fr: ["Port SATA","Vitesse SATA actuelle","Vitesse SATA max. (disque)","Limite SATA (noyau)","Adresse PCIe","Liaison PCIe actuelle","Liaison PCIe max. (contrôleur)","Indisponible","Liaison limitée ou inférieure à la capacité du périphérique. Le port peut aussi en être la cause.","Vitesse de liaison négociée, pas le débit."],
+        pt: ["Porta SATA","Velocidade SATA atual","Velocidade SATA máx. (disco)","Limite SATA (kernel)","Endereço PCIe","Ligação PCIe atual","Ligação PCIe máx. (controlador)","Indisponível","Ligação limitada ou abaixo da capacidade do dispositivo. A porta também pode ser a causa.","Velocidade de ligação negociada, não o débito."],
+        es: ["Puerto SATA","Velocidad SATA actual","Velocidad SATA máx. (disco)","Límite SATA (kernel)","Dirección PCIe","Enlace PCIe actual","Enlace PCIe máx. (controlador)","No disponible","Enlace limitado o inferior a la capacidad del dispositivo. El puerto también puede ser la causa.","Velocidad negociada de enlace, no rendimiento."]
+    };
+    const valid = v => typeof v === "number" && Number.isFinite(v) && v > 0;
+    renderDiskDetails = function(disk) {
+        previous.apply(this, arguments);
+        const body = document.getElementById("diskDetailsBody");
+        if (!body) return;
+        body.querySelectorAll(".interface-link-detail-row, .interface-link-details-table").forEach(e => e.remove());
+        const link = disk && disk.interface_link;
+        if (!link || !["sata","pcie"].includes(link.kind)) return;
+        const lang = String((typeof state !== "undefined" && state.language) || document.documentElement.lang || navigator.language || "en").toLowerCase().slice(0,2);
+        const l = labels[lang] || labels.en;
+        const nf = new Intl.NumberFormat(lang, {maximumFractionDigits: 2});
+        const fmt = (v, unit) => valid(v) ? nf.format(v) + " " + unit : l[7];
+        const pcie = (rate, lanes) => {
+            const parts = [];
+            if (valid(rate)) parts.push(fmt(rate,"GT/s"));
+            if (valid(lanes)) parts.push("×" + lanes);
+            return parts.join(" · ") || l[7];
+        };
+        const below = (a,b) => valid(a) && valid(b) && a < b;
+        const row = (label, value, note, warn) =>
+            '<tr class="interface-link-detail-row"><td><div class="smart-attribute-name"><span class="smart-dot"></span><span>' +
+            escapeHtml(label) + '</span></div></td><td>' +
+            (warn ? '<span style="color:#e4a34b;font-weight:600">' : '<span>') +
+            escapeHtml(String(value || l[7])) + '</span>' +
+            (note ? '<span class="usb-link-detail-note">' + escapeHtml(note) + '</span>' : '') +
+            '</td></tr>';
+        let rows;
+        if (link.kind === "sata") {
+            const limited = below(link.limit_gbps,link.max_gbps) || below(link.limit_gbps,link.hardware_limit_gbps);
+            const reduced = below(link.current_gbps,link.max_gbps) ||
+                below(link.current_gbps,link.hardware_limit_gbps) || limited;
+            rows = row(l[0],link.port) +
+                row(l[1],fmt(link.current_gbps,"Gbit/s"),reduced ? l[8] : l[9],reduced) +
+                row(l[2],fmt(link.max_gbps,"Gbit/s"));
+            // Unknown kernel limits are not a useful detail row.
+            if (valid(link.limit_gbps)) {
+                rows += row(l[3],fmt(link.limit_gbps,"Gbit/s"),null,limited);
+            }
+        } else {
+            const reduced = below(link.current_gts,link.max_gts) || below(link.current_lanes,link.max_lanes);
+            rows = row(l[4],link.port) +
+                row(l[5],pcie(link.current_gts,link.current_lanes),reduced ? l[8] : l[9],reduced) +
+                row(l[6],pcie(link.max_gts,link.max_lanes));
+        }
+        const tbody = body.querySelector(".smart-detail-table tbody");
+        if (tbody) {
+            tbody.insertAdjacentHTML("beforeend",rows);
+            return;
+        }
+        const section = body.querySelector(".detail-smart");
+        if (!section) return;
+        const table = document.createElement("table");
+        table.className = "smart-detail-table interface-link-details-table";
+        table.innerHTML = "<tbody>" + rows + "</tbody>";
+        const controls = section.querySelector(".detail-lower-controls");
+        section.insertBefore(table,controls || null);
+    };
+})();
+</script>
+"""
+
+    if "disk-monitor-interface-link-beta106" not in entrypoint._index_html:
+        entrypoint._index_html = entrypoint._index_html.replace(
+            "</body>", interface_link_beta106_patch + "\n</body>", 1
+        )
+
+
+    energy_tariff_beta3_patch = r"""
+
+<style id="disk-monitor-energy-tariff-style">
+.energy-tariff-price {
+    width:100%; box-sizing:border-box; padding:9px; border:1px solid var(--border);
+    border-radius:6px; background:#0d151d; color:var(--text); font:inherit;
+}
+.energy-tariff-save {
+    width:100%; border:1px solid var(--border); background:#1b2631; color:var(--text);
+    padding:9px; border-radius:6px; margin-top:8px; cursor:pointer;
+}
+.energy-tariff-save:disabled {opacity:.55;cursor:default;}
+</style>
+<script id="disk-monitor-energy-tariff-beta3">
+(() => {
+    if (typeof state === "undefined" || typeof renderSmartHistoryModal !== "function") return;
+    const words = {
+        de:["Strompreis pro kWh","Währung","Speichern","Stromkosten (geschätzt)","Strompreis in den Einstellungen hinterlegen","Aktueller Tarif gilt für den gesamten gewählten Zeitraum.","Gespeichert","Speichern fehlgeschlagen","Ungültiger Strompreis","Nicht verfügbar","Stromtarif konnte nicht geladen werden","Leer lassen, um die Kostenberechnung zu deaktivieren."],
+        en:["Electricity price per kWh","Currency","Save","Electricity cost (estimated)","Set the electricity price in Settings","Current tariff applies to the entire selected period.","Saved","Could not save","Invalid electricity price","Unavailable","Could not load electricity tariff","Leave blank to disable cost calculation."],
+        fr:["Prix de l’électricité par kWh","Devise","Enregistrer","Coût de l’électricité (estimé)","Définir le prix dans les paramètres","Le tarif actuel s’applique à toute la période sélectionnée.","Enregistré","Échec de l’enregistrement","Prix invalide","Indisponible","Impossible de charger le tarif","Laisser vide pour désactiver le calcul."],
+        pt:["Preço da eletricidade por kWh","Moeda","Guardar","Custo da eletricidade (estimado)","Definir o preço nas definições","A tarifa atual aplica-se a todo o período selecionado.","Guardado","Falha ao guardar","Preço inválido","Indisponível","Não foi possível carregar a tarifa","Deixar em branco para desativar o cálculo."],
+        es:["Precio de electricidad por kWh","Moneda","Guardar","Coste eléctrico (estimado)","Configurar el precio en Ajustes","La tarifa actual se aplica a todo el periodo seleccionado.","Guardado","Error al guardar","Precio no válido","No disponible","No se pudo cargar la tarifa","Dejar vacío para desactivar el cálculo."]
+    };
+    const lang = () => String(state.language || "en").slice(0,2);
+    const tr = i => (words[lang()] || words.en)[i];
+    const currencies = "EUR USD GBP CHF CAD AUD NZD SEK NOK DKK PLN CZK HUF RON TRY BRL MXN JPY CNY INR KRW ZAR SGD HKD AED SAR BGN ISK ILS".split(" ");
+    const validPrice = n => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1000000;
+    let tariff = null, loading = null, loadedAt = 0, dirty = false, saving = false, status = null;
+    const logout = document.getElementById("logoutButton");
+    if (!logout) return;
+    const priceSetting = document.createElement("div");
+    priceSetting.className = "setting";
+    priceSetting.innerHTML = '<label id="energyTariffPriceLabel" for="energyTariffPrice"></label><input class="energy-tariff-price" id="energyTariffPrice" type="text" inputmode="decimal" autocomplete="off" maxlength="20"><div class="setting-help" id="energyTariffHelp"></div>';
+    const currencySetting = document.createElement("div");
+    currencySetting.className = "setting";
+    currencySetting.innerHTML = '<label id="energyTariffCurrencyLabel" for="energyTariffCurrency"></label><select id="energyTariffCurrency"></select><button type="button" id="energyTariffSave" class="energy-tariff-save"></button><div id="energyTariffStatus" class="setting-help" role="status"></div>';
+    logout.before(priceSetting,currencySetting);
+    const price = document.getElementById("energyTariffPrice");
+    const currency = document.getElementById("energyTariffCurrency");
+    const save = document.getElementById("energyTariffSave");
+    for (const code of currencies) currency.add(new Option(code,code));
+    if (typeof SETTINGS_CUSTOM_SELECT_IDS !== "undefined" && typeof initializeSettingsCustomSelects === "function") {
+        if (!SETTINGS_CUSTOM_SELECT_IDS.includes(currency.id)) SETTINGS_CUSTOM_SELECT_IDS.push(currency.id);
+        initializeSettingsCustomSelects();
+    }
+    const syncSelect = () => {
+        if (typeof syncSettingsCustomSelect === "function") syncSettingsCustomSelect(currency);
+    };
+    const updateControls = () => {
+        document.getElementById("energyTariffPriceLabel").textContent = tr(0);
+        document.getElementById("energyTariffCurrencyLabel").textContent = tr(1);
+        document.getElementById("energyTariffHelp").textContent = tr(11) + " " + tr(5);
+        document.getElementById("energyTariffStatus").textContent = status === null ? "" : tr(status);
+        save.textContent = tr(2);
+        price.disabled = currency.disabled = !tariff || saving;
+        save.disabled = !tariff || !dirty || saving || !!loading;
+        syncSelect();
+    };
+    const setInputs = () => {
+        if (!tariff || dirty) return;
+        price.value = validPrice(tariff.price_per_kwh) ? String(tariff.price_per_kwh).replace(".",lang() === "en" ? "." : ",") : "";
+        currency.value = tariff.currency;
+        syncSelect();
+    };
+    const historyVisible = () => document.getElementById("smartHistoryOverlay")?.classList.contains("visible");
+    const refreshCost = () => { if (historyVisible()) renderSmartHistoryModal(); };
+    const fetchTariff = (force = false) => {
+        if (loading || saving || dirty || (!force && Date.now()-loadedAt < 30000)) return loading;
+        loadedAt = Date.now();
+        loading = fetch("/api/settings/energy-tariff",{cache:"no-store"})
+            .then(r => { if (!r.ok) throw Error("HTTP"); return r.json(); })
+            .then(value => {
+                if (!currencies.includes(value.currency) || (value.price_per_kwh !== null && !validPrice(value.price_per_kwh))) throw Error("tariff");
+                tariff = value; status = null; setInputs();
+            })
+            .catch(() => { status = 10; })
+            .finally(() => { loading = null; updateControls(); refreshCost(); });
+        updateControls();
+        return loading;
+    };
+    const onEdit = () => { dirty = true; status = null; updateControls(); };
+    price.addEventListener("input",onEdit);
+    currency.addEventListener("change",onEdit);
+    document.getElementById("settingsButton")?.addEventListener("click",() => {
+        if (document.getElementById("settingsOverlay")?.classList.contains("visible")) fetchTariff(true);
+    });
+    save.addEventListener("click",async () => {
+        if (!tariff || !dirty || saving || loading) return;
+        const raw = price.value.trim().replace(",",".");
+        const number = raw === "" ? null : Number(raw);
+        if (raw !== "" && (!/^\d+(?:\.\d+)?$|^\.\d+$/.test(raw) || !validPrice(number))) {
+            status = 8; updateControls(); return;
+        }
+        saving = true; status = null; updateControls();
+        try {
+            const response = await fetch("/api/settings/energy-tariff",{
+                method:"PUT",headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({price_per_kwh:number,currency:currency.value})
+            });
+            if (!response.ok) throw Error("HTTP");
+            tariff = await response.json();
+            loadedAt = Date.now(); dirty = false; status = 6; setInputs();
+        } catch (_) { status = 7; }
+        finally { saving = false; updateControls(); refreshCost(); }
+    });
+    const previousRender = renderSmartHistoryModal;
+    renderSmartHistoryModal = function() {
+        previousRender.apply(this,arguments);
+        if (!historyVisible()) return;
+        fetchTariff();
+        const row = document.querySelector("#smartHistoryModalBody .smart-history-power-energy-row");
+        const footer = row?.querySelector(".smart-history-power-energy-footer");
+        if (!row || !footer) return;
+        row.querySelectorAll(".smart-history-energy-cost-label, .smart-history-energy-cost-value, .smart-history-energy-cost-note").forEach(e=>e.remove());
+        const energy = state.smartHistoryCache?.[smartHistoryKey(state.smartHistoryModalDevice,state.smartHistoryRange)]?.power_energy;
+        const label = document.createElement("span");
+        label.className = "smart-history-energy-cost-label";
+        label.textContent = tr(3);
+        const value = document.createElement("span");
+        value.className = "smart-history-energy-cost-value";
+        const note = document.createElement("span");
+        note.className = "smart-history-energy-cost-note";
+        if (tariff && validPrice(tariff.price_per_kwh) && energy?.available && typeof energy.energy_wh === "number" && Number.isFinite(energy.energy_wh) && energy.energy_wh >= 0) {
+            const cost = energy.energy_wh / 1000 * tariff.price_per_kwh;
+            value.textContent = "≈ " + new Intl.NumberFormat(lang(),{style:"currency",currency:tariff.currency}).format(cost);
+            note.textContent = new Intl.NumberFormat(lang(),{style:"currency",currency:tariff.currency,maximumFractionDigits:6}).format(tariff.price_per_kwh) + "/kWh";
+            note.title = tr(5);
+        } else {
+            value.textContent = "—";
+            note.textContent = tariff && tariff.price_per_kwh === null ? tr(4) : tr(9);
+        }
+        row.insertBefore(label,footer);
+        row.insertBefore(value,footer);
+        footer.appendChild(note);
+    };
+    if (typeof updateLanguage === "function") {
+        const previousLanguage = updateLanguage;
+        updateLanguage = function() {
+            previousLanguage.apply(this,arguments);
+            setInputs(); updateControls(); refreshCost();
+        };
+    }
+    updateControls();
+})();
+</script>
+"""
+
+    if "disk-monitor-energy-tariff-beta3" not in entrypoint._index_html:
+        entrypoint._index_html = entrypoint._index_html.replace(
+            "</body>", energy_tariff_beta3_patch + "\n</body>", 1
         )
