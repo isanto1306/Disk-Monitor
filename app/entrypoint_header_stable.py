@@ -12,8 +12,8 @@ import email_notifications
 
 
 app = entrypoint.app
-app.version = "0.22.43-beta.15"
-entrypoint.main.app.version = "0.22.43-beta.15"
+app.version = "0.22.44-beta.1"
+entrypoint.main.app.version = "0.22.44-beta.1"
 
 email_notifications.install(app, entrypoint.main)
 
@@ -365,7 +365,7 @@ if _original_disks_route is not None:
 if entrypoint._index_html is not None:
     entrypoint._index_html = entrypoint._index_html.replace(
         '"v0.32.86"',
-        '"v0.32.105-beta.15"',
+        '"v0.32.106-beta.1"',
         1,
     )
 
@@ -2132,4 +2132,81 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
             power_energy_history_patch
             + "\n</body>",
             1,
+        )
+
+
+    interface_link_beta106_patch = r"""
+
+<script id="disk-monitor-interface-link-beta106">
+(() => {
+    if (typeof renderDiskDetails !== "function" || typeof escapeHtml !== "function") return;
+    const previous = renderDiskDetails;
+    const labels = {
+        de: ["SATA-Port","Aktuelle SATA-Geschwindigkeit","Max. SATA-Geschwindigkeit (Laufwerk)","SATA-Geschwindigkeitslimit (Kernel)","PCIe-Adresse","Aktuelle PCIe-Verbindung","Max. PCIe-Verbindung (Controller)","Nicht verfügbar","Die Verbindung liegt unter der Gerätefähigkeit oder ist begrenzt. Das kann auch durch den Anschluss bedingt sein.","Ausgehandelte Schnittstellengeschwindigkeit, kein Durchsatz."],
+        en: ["SATA port","Current SATA link speed","Max. SATA speed (drive)","SATA speed limit (kernel)","PCIe address","Current PCIe link","Max. PCIe link (controller)","Unavailable","Link below device capability or limited. This can also be due to the host connection.","Negotiated interface speed, not throughput."],
+        fr: ["Port SATA","Vitesse SATA actuelle","Vitesse SATA max. (disque)","Limite SATA (noyau)","Adresse PCIe","Liaison PCIe actuelle","Liaison PCIe max. (contrôleur)","Indisponible","Liaison limitée ou inférieure à la capacité du périphérique. Le port peut aussi en être la cause.","Vitesse de liaison négociée, pas le débit."],
+        pt: ["Porta SATA","Velocidade SATA atual","Velocidade SATA máx. (disco)","Limite SATA (kernel)","Endereço PCIe","Ligação PCIe atual","Ligação PCIe máx. (controlador)","Indisponível","Ligação limitada ou abaixo da capacidade do dispositivo. A porta também pode ser a causa.","Velocidade de ligação negociada, não o débito."],
+        es: ["Puerto SATA","Velocidad SATA actual","Velocidad SATA máx. (disco)","Límite SATA (kernel)","Dirección PCIe","Enlace PCIe actual","Enlace PCIe máx. (controlador)","No disponible","Enlace limitado o inferior a la capacidad del dispositivo. El puerto también puede ser la causa.","Velocidad negociada de enlace, no rendimiento."]
+    };
+    const valid = v => typeof v === "number" && Number.isFinite(v) && v > 0;
+    renderDiskDetails = function(disk) {
+        previous.apply(this, arguments);
+        const body = document.getElementById("diskDetailsBody");
+        if (!body) return;
+        body.querySelectorAll(".interface-link-detail-row, .interface-link-details-table").forEach(e => e.remove());
+        const link = disk && disk.interface_link;
+        if (!link || !["sata","pcie"].includes(link.kind)) return;
+        const lang = String((typeof state !== "undefined" && state.language) || document.documentElement.lang || navigator.language || "en").toLowerCase().slice(0,2);
+        const l = labels[lang] || labels.en;
+        const nf = new Intl.NumberFormat(lang, {maximumFractionDigits: 2});
+        const fmt = (v, unit) => valid(v) ? nf.format(v) + " " + unit : l[7];
+        const pcie = (rate, lanes) => {
+            const parts = [];
+            if (valid(rate)) parts.push(fmt(rate,"GT/s"));
+            if (valid(lanes)) parts.push("×" + lanes);
+            return parts.join(" · ") || l[7];
+        };
+        const below = (a,b) => valid(a) && valid(b) && a < b;
+        const row = (label, value, note, warn) =>
+            '<tr class="interface-link-detail-row"><td><div class="smart-attribute-name"><span class="smart-dot"></span><span>' +
+            escapeHtml(label) + '</span></div></td><td>' +
+            (warn ? '<span style="color:#e4a34b;font-weight:600">' : '<span>') +
+            escapeHtml(String(value || l[7])) + '</span>' +
+            (note ? '<span class="usb-link-detail-note">' + escapeHtml(note) + '</span>' : '') +
+            '</td></tr>';
+        let rows;
+        if (link.kind === "sata") {
+            const reduced = below(link.current_gbps,link.max_gbps) || below(link.limit_gbps,link.max_gbps) ||
+                below(link.current_gbps,link.hardware_limit_gbps) || below(link.limit_gbps,link.hardware_limit_gbps) ||
+                (valid(link.limit_gbps) && link.limit_gbps < 6);
+            rows = row(l[0],link.port) +
+                row(l[1],fmt(link.current_gbps,"Gbit/s"),reduced ? l[8] : l[9],reduced) +
+                row(l[2],fmt(link.max_gbps,"Gbit/s")) +
+                row(l[3],fmt(link.limit_gbps,"Gbit/s"));
+        } else {
+            const reduced = below(link.current_gts,link.max_gts) || below(link.current_lanes,link.max_lanes);
+            rows = row(l[4],link.port) +
+                row(l[5],pcie(link.current_gts,link.current_lanes),reduced ? l[8] : l[9],reduced) +
+                row(l[6],pcie(link.max_gts,link.max_lanes));
+        }
+        const tbody = body.querySelector(".smart-detail-table tbody");
+        if (tbody) {
+            tbody.insertAdjacentHTML("beforeend",rows);
+            return;
+        }
+        const section = body.querySelector(".detail-smart");
+        if (!section) return;
+        const table = document.createElement("table");
+        table.className = "smart-detail-table interface-link-details-table";
+        table.innerHTML = "<tbody>" + rows + "</tbody>";
+        const controls = section.querySelector(".detail-lower-controls");
+        section.insertBefore(table,controls || null);
+    };
+})();
+</script>
+"""
+
+    if "disk-monitor-interface-link-beta106" not in entrypoint._index_html:
+        entrypoint._index_html = entrypoint._index_html.replace(
+            "</body>", interface_link_beta106_patch + "\n</body>", 1
         )
