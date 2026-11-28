@@ -6,8 +6,10 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 ## Current development versions
 
-- Backend: `0.22.44-beta.4`
-- Frontend: `0.32.106-beta.4`
+- Backend: `0.22.44-beta.5`
+- Frontend: `0.32.106-beta.5`
+
+The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 
 The energy history displays estimated consumption and electricity costs in two compact, full-width rows below the unchanged period controls. Labels and values remain aligned across supported languages and currencies. The energy history shows estimated electricity costs for the selected period after a price per kWh and currency have been saved in Settings. The tariff is shared across browsers and persisted in `/app/cache/energy_tariff.json`. The current tariff applies retrospectively to the displayed energy; no historical tariff tracking or currency conversion is performed.
 
