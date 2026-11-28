@@ -4,7 +4,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import Request
+from fastapi import Request, HTTPException
+from pydantic import BaseModel, Field
 from fastapi.routing import APIRoute
 
 import entrypoint
@@ -12,10 +13,60 @@ import email_notifications
 
 
 app = entrypoint.app
-app.version = "0.22.44-beta.2"
-entrypoint.main.app.version = "0.22.44-beta.2"
+app.version = "0.22.44-beta.3"
+entrypoint.main.app.version = "0.22.44-beta.3"
 
 email_notifications.install(app, entrypoint.main)
+
+
+
+# Shared electricity tariff, separate from historical energy samples.
+ENERGY_TARIFF_FILE = Path("/app/cache/energy_tariff.json")
+ENERGY_TARIFF_LOCK = threading.Lock()
+ENERGY_CURRENCIES = frozenset(
+    "EUR USD GBP CHF CAD AUD NZD SEK NOK DKK PLN CZK HUF RON TRY BRL MXN JPY CNY INR KRW ZAR SGD HKD AED SAR BGN ISK ILS".split()
+)
+
+
+class EnergyTariffRequest(BaseModel):
+    price_per_kwh: float | None = Field(default=None, ge=0, le=1000000, allow_inf_nan=False)
+    currency: str = "EUR"
+
+
+def _read_energy_tariff():
+    if not ENERGY_TARIFF_FILE.exists():
+        return {"price_per_kwh": None, "currency": "EUR"}
+    try:
+        value = EnergyTariffRequest(**json.loads(ENERGY_TARIFF_FILE.read_text(encoding="utf-8")))
+        if value.currency not in ENERGY_CURRENCIES:
+            raise ValueError("Invalid currency")
+        return {"price_per_kwh": value.price_per_kwh, "currency": value.currency}
+    except (OSError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=500, detail="Cannot read electricity tariff") from exc
+
+
+@app.get("/api/settings/energy-tariff")
+def get_energy_tariff(request: Request):
+    entrypoint.main.require_auth(request)
+    with ENERGY_TARIFF_LOCK:
+        return _read_energy_tariff()
+
+
+@app.put("/api/settings/energy-tariff")
+def save_energy_tariff(payload: EnergyTariffRequest, request: Request):
+    entrypoint.main.require_auth(request)
+    if payload.currency not in ENERGY_CURRENCIES:
+        raise HTTPException(status_code=400, detail="Unsupported currency")
+    data = {"price_per_kwh": payload.price_per_kwh, "currency": payload.currency}
+    with ENERGY_TARIFF_LOCK:
+        tmp = ENERGY_TARIFF_FILE.with_suffix(".tmp")
+        try:
+            ENERGY_TARIFF_FILE.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(data, allow_nan=False), encoding="utf-8")
+            tmp.replace(ENERGY_TARIFF_FILE)
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail="Cannot save electricity tariff") from exc
+    return data
 
 
 STANDBY_SINCE_STATE_FILE = Path(
@@ -365,7 +416,7 @@ if _original_disks_route is not None:
 if entrypoint._index_html is not None:
     entrypoint._index_html = entrypoint._index_html.replace(
         '"v0.32.86"',
-        '"v0.32.106-beta.2"',
+        '"v0.32.106-beta.3"',
         1,
     )
 
@@ -2212,4 +2263,161 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
     if "disk-monitor-interface-link-beta106" not in entrypoint._index_html:
         entrypoint._index_html = entrypoint._index_html.replace(
             "</body>", interface_link_beta106_patch + "\n</body>", 1
+        )
+
+
+    energy_tariff_beta3_patch = r"""
+
+<style id="disk-monitor-energy-tariff-style">
+.energy-tariff-price {
+    width:100%; box-sizing:border-box; padding:9px; border:1px solid var(--border);
+    border-radius:6px; background:#0d151d; color:var(--text); font:inherit;
+}
+.energy-tariff-save {
+    width:100%; border:1px solid var(--border); background:#1b2631; color:var(--text);
+    padding:9px; border-radius:6px; margin-top:8px; cursor:pointer;
+}
+.energy-tariff-save:disabled {opacity:.55;cursor:default;}
+.smart-history-energy-cost {
+    display:flex; flex-wrap:wrap; align-items:baseline; gap:5px 10px; margin-top:8px;
+}
+.smart-history-energy-cost-label {color:var(--muted);font-size:10.5px;font-weight:700;text-transform:uppercase;}
+.smart-history-energy-cost-value {font-size:17px;font-weight:760;color:#e3ebf1;}
+.smart-history-energy-cost-note {color:var(--muted);font-size:10.5px;line-height:1.35;flex-basis:100%;}
+</style>
+<script id="disk-monitor-energy-tariff-beta3">
+(() => {
+    if (typeof state === "undefined" || typeof renderSmartHistoryModal !== "function") return;
+    const words = {
+        de:["Strompreis pro kWh","Währung","Speichern","Stromkosten (geschätzt)","Strompreis in den Einstellungen hinterlegen","Aktueller Tarif gilt für den gesamten gewählten Zeitraum.","Gespeichert","Speichern fehlgeschlagen","Ungültiger Strompreis","Nicht verfügbar","Stromtarif konnte nicht geladen werden","Leer lassen, um die Kostenberechnung zu deaktivieren."],
+        en:["Electricity price per kWh","Currency","Save","Electricity cost (estimated)","Set the electricity price in Settings","Current tariff applies to the entire selected period.","Saved","Could not save","Invalid electricity price","Unavailable","Could not load electricity tariff","Leave blank to disable cost calculation."],
+        fr:["Prix de l’électricité par kWh","Devise","Enregistrer","Coût de l’électricité (estimé)","Définir le prix dans les paramètres","Le tarif actuel s’applique à toute la période sélectionnée.","Enregistré","Échec de l’enregistrement","Prix invalide","Indisponible","Impossible de charger le tarif","Laisser vide pour désactiver le calcul."],
+        pt:["Preço da eletricidade por kWh","Moeda","Guardar","Custo da eletricidade (estimado)","Definir o preço nas definições","A tarifa atual aplica-se a todo o período selecionado.","Guardado","Falha ao guardar","Preço inválido","Indisponível","Não foi possível carregar a tarifa","Deixar em branco para desativar o cálculo."],
+        es:["Precio de electricidad por kWh","Moneda","Guardar","Coste eléctrico (estimado)","Configurar el precio en Ajustes","La tarifa actual se aplica a todo el periodo seleccionado.","Guardado","Error al guardar","Precio no válido","No disponible","No se pudo cargar la tarifa","Dejar vacío para desactivar el cálculo."]
+    };
+    const lang = () => String(state.language || "en").slice(0,2);
+    const tr = i => (words[lang()] || words.en)[i];
+    const currencies = "EUR USD GBP CHF CAD AUD NZD SEK NOK DKK PLN CZK HUF RON TRY BRL MXN JPY CNY INR KRW ZAR SGD HKD AED SAR BGN ISK ILS".split(" ");
+    const validPrice = n => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 1000000;
+    let tariff = null, loading = null, loadedAt = 0, dirty = false, saving = false, status = null;
+    const logout = document.getElementById("logoutButton");
+    if (!logout) return;
+    const priceSetting = document.createElement("div");
+    priceSetting.className = "setting";
+    priceSetting.innerHTML = '<label id="energyTariffPriceLabel" for="energyTariffPrice"></label><input class="energy-tariff-price" id="energyTariffPrice" type="text" inputmode="decimal" autocomplete="off" maxlength="20"><div class="setting-help" id="energyTariffHelp"></div>';
+    const currencySetting = document.createElement("div");
+    currencySetting.className = "setting";
+    currencySetting.innerHTML = '<label id="energyTariffCurrencyLabel" for="energyTariffCurrency"></label><select id="energyTariffCurrency"></select><button type="button" id="energyTariffSave" class="energy-tariff-save"></button><div id="energyTariffStatus" class="setting-help" role="status"></div>';
+    logout.before(priceSetting,currencySetting);
+    const price = document.getElementById("energyTariffPrice");
+    const currency = document.getElementById("energyTariffCurrency");
+    const save = document.getElementById("energyTariffSave");
+    for (const code of currencies) currency.add(new Option(code,code));
+    if (typeof SETTINGS_CUSTOM_SELECT_IDS !== "undefined" && typeof initializeSettingsCustomSelects === "function") {
+        if (!SETTINGS_CUSTOM_SELECT_IDS.includes(currency.id)) SETTINGS_CUSTOM_SELECT_IDS.push(currency.id);
+        initializeSettingsCustomSelects();
+    }
+    const syncSelect = () => {
+        if (typeof syncSettingsCustomSelect === "function") syncSettingsCustomSelect(currency);
+    };
+    const updateControls = () => {
+        document.getElementById("energyTariffPriceLabel").textContent = tr(0);
+        document.getElementById("energyTariffCurrencyLabel").textContent = tr(1);
+        document.getElementById("energyTariffHelp").textContent = tr(11) + " " + tr(5);
+        document.getElementById("energyTariffStatus").textContent = status === null ? "" : tr(status);
+        save.textContent = tr(2);
+        price.disabled = currency.disabled = !tariff || saving;
+        save.disabled = !tariff || !dirty || saving;
+        syncSelect();
+    };
+    const setInputs = () => {
+        if (!tariff || dirty) return;
+        price.value = validPrice(tariff.price_per_kwh) ? String(tariff.price_per_kwh).replace(".",lang() === "en" ? "." : ",") : "";
+        currency.value = tariff.currency;
+        syncSelect();
+    };
+    const historyVisible = () => document.getElementById("smartHistoryOverlay")?.classList.contains("visible");
+    const refreshCost = () => { if (historyVisible()) renderSmartHistoryModal(); };
+    const fetchTariff = (force = false) => {
+        if (loading || saving || dirty || (!force && Date.now()-loadedAt < 30000)) return loading;
+        loadedAt = Date.now();
+        loading = fetch("/api/settings/energy-tariff",{cache:"no-store"})
+            .then(r => { if (!r.ok) throw Error("HTTP"); return r.json(); })
+            .then(value => {
+                if (!currencies.includes(value.currency) || (value.price_per_kwh !== null && !validPrice(value.price_per_kwh))) throw Error("tariff");
+                tariff = value; status = null; setInputs();
+            })
+            .catch(() => { status = 10; })
+            .finally(() => { loading = null; updateControls(); refreshCost(); });
+        return loading;
+    };
+    const onEdit = () => { dirty = true; status = null; updateControls(); };
+    price.addEventListener("input",onEdit);
+    currency.addEventListener("change",onEdit);
+    document.getElementById("settingsButton")?.addEventListener("click",() => {
+        if (document.getElementById("settingsOverlay")?.classList.contains("visible")) fetchTariff(true);
+    });
+    save.addEventListener("click",async () => {
+        if (!tariff || !dirty || saving) return;
+        const raw = price.value.trim().replace(",",".");
+        const number = raw === "" ? null : Number(raw);
+        if (raw !== "" && (!/^\d+(?:\.\d+)?$|^\.\d+$/.test(raw) || !validPrice(number))) {
+            status = 8; updateControls(); return;
+        }
+        saving = true; status = null; updateControls();
+        try {
+            const response = await fetch("/api/settings/energy-tariff",{
+                method:"PUT",headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({price_per_kwh:number,currency:currency.value})
+            });
+            if (!response.ok) throw Error("HTTP");
+            tariff = await response.json();
+            loadedAt = Date.now(); dirty = false; status = 6; setInputs();
+        } catch (_) { status = 7; }
+        finally { saving = false; updateControls(); refreshCost(); }
+    });
+    const previousRender = renderSmartHistoryModal;
+    renderSmartHistoryModal = function() {
+        previousRender.apply(this,arguments);
+        if (!historyVisible()) return;
+        fetchTariff();
+        const copy = document.querySelector("#smartHistoryModalBody .smart-history-power-energy-copy");
+        if (!copy) return;
+        copy.querySelectorAll(".smart-history-energy-cost").forEach(e=>e.remove());
+        const energy = state.smartHistoryCache?.[smartHistoryKey(state.smartHistoryModalDevice,state.smartHistoryRange)]?.power_energy;
+        const row = document.createElement("div");
+        row.className = "smart-history-energy-cost";
+        const label = document.createElement("span");
+        label.className = "smart-history-energy-cost-label";
+        label.textContent = tr(3);
+        const value = document.createElement("span");
+        value.className = "smart-history-energy-cost-value";
+        const note = document.createElement("span");
+        note.className = "smart-history-energy-cost-note";
+        if (tariff && validPrice(tariff.price_per_kwh) && energy?.available && typeof energy.energy_wh === "number" && Number.isFinite(energy.energy_wh) && energy.energy_wh >= 0) {
+            const cost = energy.energy_wh / 1000 * tariff.price_per_kwh;
+            value.textContent = "≈ " + new Intl.NumberFormat(lang(),{style:"currency",currency:tariff.currency}).format(cost);
+            note.textContent = new Intl.NumberFormat(lang(),{style:"currency",currency:tariff.currency,maximumFractionDigits:6}).format(tariff.price_per_kwh) + "/kWh · " + tr(5);
+        } else {
+            value.textContent = "—";
+            note.textContent = tariff && tariff.price_per_kwh === null ? tr(4) : tr(9);
+        }
+        row.append(label,value,note);
+        copy.append(row);
+    };
+    if (typeof updateLanguage === "function") {
+        const previousLanguage = updateLanguage;
+        updateLanguage = function() {
+            previousLanguage.apply(this,arguments);
+            setInputs(); updateControls(); refreshCost();
+        };
+    }
+    updateControls();
+})();
+</script>
+"""
+
+    if "disk-monitor-energy-tariff-beta3" not in entrypoint._index_html:
+        entrypoint._index_html = entrypoint._index_html.replace(
+            "</body>", energy_tariff_beta3_patch + "\n</body>", 1
         )
