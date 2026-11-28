@@ -2327,7 +2327,7 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
         document.getElementById("energyTariffStatus").textContent = status === null ? "" : tr(status);
         save.textContent = tr(2);
         price.disabled = currency.disabled = !tariff || saving;
-        save.disabled = !tariff || !dirty || saving;
+        save.disabled = !tariff || !dirty || saving || !!loading;
         syncSelect();
     };
     const setInputs = () => {
@@ -2349,6 +2349,7 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
             })
             .catch(() => { status = 10; })
             .finally(() => { loading = null; updateControls(); refreshCost(); });
+        updateControls();
         return loading;
     };
     const onEdit = () => { dirty = true; status = null; updateControls(); };
@@ -2358,7 +2359,7 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
         if (document.getElementById("settingsOverlay")?.classList.contains("visible")) fetchTariff(true);
     });
     save.addEventListener("click",async () => {
-        if (!tariff || !dirty || saving) return;
+        if (!tariff || !dirty || saving || loading) return;
         const raw = price.value.trim().replace(",",".");
         const number = raw === "" ? null : Number(raw);
         if (raw !== "" && (!/^\d+(?:\.\d+)?$|^\.\d+$/.test(raw) || !validPrice(number))) {
