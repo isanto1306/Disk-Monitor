@@ -12,8 +12,8 @@ import email_notifications
 
 
 app = entrypoint.app
-app.version = "0.22.44-beta.1"
-entrypoint.main.app.version = "0.22.44-beta.1"
+app.version = "0.22.44-beta.2"
+entrypoint.main.app.version = "0.22.44-beta.2"
 
 email_notifications.install(app, entrypoint.main)
 
@@ -365,7 +365,7 @@ if _original_disks_route is not None:
 if entrypoint._index_html is not None:
     entrypoint._index_html = entrypoint._index_html.replace(
         '"v0.32.86"',
-        '"v0.32.106-beta.1"',
+        '"v0.32.106-beta.2"',
         1,
     )
 
@@ -2176,13 +2176,16 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
             '</td></tr>';
         let rows;
         if (link.kind === "sata") {
-            const reduced = below(link.current_gbps,link.max_gbps) || below(link.limit_gbps,link.max_gbps) ||
-                below(link.current_gbps,link.hardware_limit_gbps) || below(link.limit_gbps,link.hardware_limit_gbps) ||
-                (valid(link.limit_gbps) && link.limit_gbps < 6);
+            const limited = below(link.limit_gbps,link.max_gbps) || below(link.limit_gbps,link.hardware_limit_gbps);
+            const reduced = below(link.current_gbps,link.max_gbps) ||
+                below(link.current_gbps,link.hardware_limit_gbps) || limited;
             rows = row(l[0],link.port) +
                 row(l[1],fmt(link.current_gbps,"Gbit/s"),reduced ? l[8] : l[9],reduced) +
-                row(l[2],fmt(link.max_gbps,"Gbit/s")) +
-                row(l[3],fmt(link.limit_gbps,"Gbit/s"));
+                row(l[2],fmt(link.max_gbps,"Gbit/s"));
+            // Unknown kernel limits are not a useful detail row.
+            if (valid(link.limit_gbps)) {
+                rows += row(l[3],fmt(link.limit_gbps,"Gbit/s"),null,limited);
+            }
         } else {
             const reduced = below(link.current_gts,link.max_gts) || below(link.current_lanes,link.max_lanes);
             rows = row(l[4],link.port) +
