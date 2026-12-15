@@ -79,6 +79,19 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 #saHelp .disk-details-close{flex:none;cursor:pointer;background:transparent;border:0;color:#aab8c8;font-size:18px}
 #saHelp .disk-details-close:hover{color:#a9d5ff}
 .sa-tile-head .sa-label{overflow-wrap:anywhere}
+#saBoard{width:min(760px,94vw);max-height:86vh;max-height:86dvh;overflow:hidden;padding:0;border:1px solid #496b8e;border-radius:14px;background:#17222c;color:#e8edf2;box-shadow:0 20px 60px #0009;font:14px system-ui,sans-serif}
+#saBoard[open]{display:flex;flex-direction:column}
+#saBoard::backdrop{background:rgba(3,8,13,.62)}
+#saBoard .sa-head{padding:12px 16px;background:#1d2a36;border-bottom:1px solid #354c62}
+#saBoard .sa-head h3,#saDialog .sa-board-label{margin:0}
+#saDialog .sa-board-label{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+#saBoard .disk-details-close{border:0;background:transparent}
+.sa-board-body{padding:0 16px 16px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#658bb6 #13202c}
+.sa-state{display:inline-block;margin-left:8px;font-size:12px;color:#bcc8d4}
+.sa-state::before{content:"●";margin-right:5px}
+.sa-state-up,.sa-state-used{color:#69d4a9}
+.sa-state-slow{color:#ffc26d}
+.sa-state-unknown{color:#98aabe}
 </style>
 <script id="disk-monitor-system-analysis-script">
 (() => {
@@ -460,8 +473,84 @@ function chart(p,points,series,yMax){
  [start,end].forEach((t,i)=>svg("text",{x:i?790:45,y:180,fill:"#aab8c8","font-size":11,"text-anchor":i?"end":"start"},new Date(t*1000).toLocaleString(locale(),{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})));
  p.append(s);const l=el("div","sa-legend");series.forEach(x=>{const a=el("span","",x[1]);a.style.color=x[2];l.append(a)});p.append(l);
 }
-function hardwarePanel(root,title,items){
+const boardTerms={
+ board:["Mainboard und BIOS","Motherboard and BIOS","Carte mère et BIOS","Placa principal e BIOS","Placa base y BIOS"],
+ slots:["PCI-Steckplätze und PCIe-Verbindungen","PCI slots and PCIe links","Emplacements PCI et liaisons PCIe","Ranhuras PCI e ligações PCIe","Ranuras PCI y enlaces PCIe"],
+ storage:["SATA, M.2 und NVMe","SATA, M.2 and NVMe","SATA, M.2 et NVMe","SATA, M.2 e NVMe","SATA, M.2 y NVMe"],
+ ram:["Arbeitsspeicher und Sensoren","Memory and sensors","Mémoire et capteurs","Memória e sensores","Memoria y sensores"],
+ unknown:["Unbekannt","Unknown","Inconnu","Desconhecido","Desconocido"],
+ used:["Belegt","In use","Occupé","Ocupado","Ocupado"],
+ free:["Frei","Available","Libre","Livre","Libre"],
+ up:["Verbunden","Connected","Connecté","Ligado","Conectado"],
+ down:["Getrennt","Disconnected","Déconnecté","Desligado","Desconectado"],
+ slow:["Unter Maximum","Below maximum","Sous le maximum","Abaixo do máximo","Por debajo del máximo"],
+ banks:["RAM-Steckplätze","Memory slots","Emplacements mémoire","Ranhuras de memória","Ranuras de memoria"],
+ capacity:["Maximale Kapazität","Maximum capacity","Capacité maximale","Capacidade máxima","Capacidad máxima"],
+ adapters:["Erkannte LAN-Adapter","Detected LAN adapters","Cartes LAN détectées","Adaptadores LAN detetados","Adaptadores LAN detectados"],
+ bios_date:["BIOS-Datum","BIOS date","Date du BIOS","Data da BIOS","Fecha de BIOS"],
+ loading:["Wird ausgelesen …","Reading …","Lecture …","A ler …","Leyendo …"],
+ note:["Anzahlen laut BIOS. Ein Strich bedeutet fehlende Angaben. PCIe-Verbindungen und USB-Hubs können intern sein. Sie entsprechen nicht der Anzahl der Buchsen am Gehäuse. Sensoren stammen aus der letzten Messung.",
+ "Counts come from firmware. A dash means unavailable. PCIe links and USB hubs may be internal and do not indicate external socket counts. Sensors use the latest sample.",
+ "Nombres fournis par le BIOS. Un tiret indique une donnée absente. Les liens PCIe et hubs USB peuvent être internes et ne correspondent pas aux prises externes. Capteurs du dernier relevé.",
+ "Contagens da BIOS. Um traço indica dados indisponíveis. As ligações PCIe e os hubs USB podem ser internos e não correspondem às tomadas externas. Sensores da última leitura.",
+ "Cifras de la BIOS. Un guion indica datos ausentes. Los enlaces PCIe y concentradores USB pueden ser internos y no equivalen a conectores externos. Sensores de la última lectura."]
+};
+function boardWord(k){
+ const fixed={board_vendor:word("manufacturer"),board_name:word("part"),board_version:word("revision"),bios_vendor:"BIOS · "+word("manufacturer"),bios_version:"BIOS",usb:"USB",lan:"LAN",pciCount:"PCI / PCIe (BIOS)",m2Count:"M.2 (BIOS)",sataCount:"SATA (BIOS)",usbCount:"USB (BIOS)"};
+ return Object.hasOwn(fixed,k)?fixed[k]:Object.hasOwn(boardTerms,k)?boardTerms[k][({de:0,en:1,fr:2,pt:3,es:4})[lang()]??1]:k;
+}
+const boardDialog=el("dialog"),boardHead=el("div","sa-head"),boardTitle=el("h3"),boardClose=el("button","disk-details-close","✕"),boardBody=el("div","sa-board-body");
+boardDialog.id="saBoard";boardTitle.id="saBoardTitle";
+boardDialog.setAttribute("aria-labelledby",boardTitle.id);
+boardClose.type="button";boardClose.autofocus=true;
+boardHead.append(boardTitle,boardClose);boardDialog.append(boardHead,boardBody);dialog.append(boardDialog);
+boardClose.addEventListener("click",()=>boardDialog.close());
+boardDialog.addEventListener("click",e=>{
+ if(e.target!==boardDialog)return;
+ const r=boardDialog.getBoundingClientRect();
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)boardDialog.close();
+});
+let boardRequest=0;
+function showInventory(groups){
+ boardBody.replaceChildren();boardBody.append(el("p","sa-note",boardWord("note")));
+ for(const key of ["board","slots","storage","usb","lan","ram"]){
+   const section=panel(boardBody,boardWord(key)),list=el("dl","sa-module");
+   const rows=[...(groups[key]||[])];
+   if(key==="ram"){
+     for(const [sensor,v] of Object.entries(data.latest?.sensors||{})){
+       const suffix=sensor.endsWith(" RPM")?"RPM":sensor.endsWith(" °C")?"°C":"W";
+       rows.push([sensor.replace(/ (RPM|°C)$/,""),unit(v,suffix)]);
+     }
+   }
+   for(const [label,value,status] of rows){
+     const row=el("div"),val=el("dd","",value);
+     if(status)val.append(el("span","sa-state sa-state-"+status,boardWord(status)));
+     row.append(el("dt","",boardWord(label)),val);list.append(row);
+   }
+   section.append(rows.length?list:el("div","sa-note",tr("Keine Daten","Unavailable")));
+ }
+}
+async function openBoard(){
+ const request=++boardRequest;
+ boardTitle.textContent=word("board");
+ boardClose.setAttribute("aria-label",tr("Schließen","Close"));
+ boardBody.replaceChildren(el("p","sa-note",boardWord("loading")));
+ boardDialog.showModal();boardBody.scrollTop=0;
+ try{
+   const response=await fetch("/api/system-analysis/board",{cache:"no-store"});
+   if(!response.ok)throw Error("HTTP "+response.status);
+   const groups=await response.json();
+   if(request===boardRequest&&boardDialog.open)showInventory(groups);
+ }catch(e){if(request===boardRequest)boardBody.replaceChildren(el("p","sa-note",tr("Messdaten nicht verfügbar: ","Telemetry unavailable: ")+e.message))}
+}
+function hardwarePanel(root,title,items,board=false){
  const section=panel(root,title);
+ if(board){
+   const titleNode=section.children[0],info=el("button","sa-info","i");
+   titleNode.className="sa-board-label";info.type="button";
+   info.setAttribute("aria-label",boardWord("board"));info.setAttribute("aria-haspopup","dialog");
+   info.setAttribute("aria-controls","saBoard");info.addEventListener("click",openBoard);titleNode.append(info);
+ }
  const group=el("div","sa-modules");
  section.append(group);
  const fixed={pci:"PCI ID",drm:"DRM",vbios:"VBIOS",vram:"VRAM",stepping:"Stepping"};
@@ -523,7 +612,7 @@ function renderContent(){
  disks.append(el("p","sa-note",tr("Kernel-Zähler, keine SMART-Abfragen. RAID und Mitgliedslaufwerke nicht addieren.","Kernel counters, no SMART requests. Do not add RAID and member drives.")));
  const sensors=panel(root,tr("Hardware-Sensoren (Momentaufnahme)","Hardware sensors (snapshot)"));
  table(sensors,[tr("Sensor","Sensor"),tr("Wert","Value")],Object.entries(r.sensors||{}).map(([k,v])=>[k,unit(v,k.endsWith("°C")?"°C":k.endsWith(" RPM")?"RPM":"W")]));
- if(hw.board)hardwarePanel(root,word("board"),[{part:hw.board}]);
+ hardwarePanel(root,word("board"),[{part:hw.board}],true);
  hardwarePanel(root,"CPU",hw.cpus?.length?hw.cpus:[{part:hw.cpu}]);
  hardwarePanel(root,"GPU",hw.gpus||[]);
  if(mods.length){
@@ -552,9 +641,9 @@ async function load(){
  catch(e){$("saStatus").textContent=tr("Messdaten nicht verfügbar: ","Telemetry unavailable: ")+e.message}
  finally{busy=false;$("saRefresh").disabled=false}
 }
-button.addEventListener("click",()=>{if(!dialog.open){dialog.showModal();load();timer=setInterval(()=>{if(!help.open&&["1h","24h"].includes($("saPeriod").value))load()},60000)}});
+button.addEventListener("click",()=>{if(!dialog.open){dialog.showModal();load();timer=setInterval(()=>{if(!boardDialog.open&&!help.open&&["1h","24h"].includes($("saPeriod").value))load()},60000)}});
 $("saClose").addEventListener("click",()=>dialog.close());
-dialog.addEventListener("close",()=>{if(help.open)help.close();clearInterval(timer);timer=null;button.focus()});
+dialog.addEventListener("close",()=>{if(boardDialog.open)boardDialog.close();if(help.open)help.close();clearInterval(timer);timer=null;button.focus()});
 $("saRefresh").addEventListener("click",load);
 $("saPeriod").addEventListener("change",()=>{if(busy){$("saStatus").textContent=tr("Bitte aktualisieren","Please refresh");return}load()});
 $("saMode").addEventListener("change",()=>{dirty=true;editMode()});

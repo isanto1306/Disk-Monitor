@@ -506,6 +506,15 @@ class RamProfile(BaseModel):
 
 
 def install(app, require_auth):
+    @app.get("/api/system-analysis/board")
+    def board_details(request: Request):
+        require_auth(request)
+        if __package__:
+            from .board_info import inventory
+        else:
+            from board_info import inventory
+        return inventory(SYS)
+
     @app.on_event("startup")
     def start_analysis():
         global THREAD

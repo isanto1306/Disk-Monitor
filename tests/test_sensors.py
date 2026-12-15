@@ -69,7 +69,7 @@ def test_sensors():
             assert sa.ram_power(sa.profile(),now,None,60,None)==(None,'pending')
             app=FastAPI()
             sa.install(app,lambda r:None)
-            history,save=[r.endpoint for r in app.routes if r.path.startswith('/api/system-analysis')]
+            board,history,save=[r.endpoint for r in app.routes if r.path.startswith('/api/system-analysis')]
             save(sa.RamProfile(watts=7),None)
             assert sa.sample()['ram_w']==7
             save(sa.RamProfile(watts=None),None)
