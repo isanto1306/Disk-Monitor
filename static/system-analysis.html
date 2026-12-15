@@ -776,6 +776,11 @@ labels();
     color: #eef5ff;
 }
 #dmBenchLaunch.smart-action-text-button{flex:0 0 auto}
+/* Without ATA details the empty second grid track still reserves a gap. */
+#diskDetailsBody .detail-smart-actions-top-tools .smart-top-tool-buttons > .smart-history-info-button:only-child{
+ grid-column:-2 / -1;
+ justify-self:end;
+}
 @media(min-width:641px) and (max-width:1199px){
  #dmBenchLaunch.smart-action-text-button{width:calc((100% - 24px) / 3)!important;min-width:0;max-width:none}
 }
