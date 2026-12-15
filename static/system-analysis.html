@@ -126,7 +126,7 @@ async function load(){
  catch(e){$("saStatus").textContent=tr("Messdaten nicht verfügbar: ","Telemetry unavailable: ")+e.message}
  finally{busy=false;$("saRefresh").disabled=false}
 }
-button.addEventListener("click",()=>{if(!dialog.open){dialog.showModal();load();timer=setInterval(load,60000)}});
+button.addEventListener("click",()=>{if(!dialog.open){dialog.showModal();load();timer=setInterval(()=>{if(["1h","24h"].includes($("saPeriod").value))load()},60000)}});
 $("saClose").addEventListener("click",()=>dialog.close());
 dialog.addEventListener("close",()=>{clearInterval(timer);timer=null;button.focus()});
 $("saRefresh").addEventListener("click",load);
