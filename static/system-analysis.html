@@ -38,6 +38,7 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 #saButton:focus-visible{outline:2px solid #73adf3;outline-offset:2px}
 .sa-head h2{margin:0!important}
 #saClose{margin-left:auto}
+#saDialog [hidden]{display:none!important}
 </style>
 <script id="disk-monitor-system-analysis-script">
 (() => {
@@ -50,7 +51,7 @@ button.setAttribute("aria-haspopup","dialog");
 button.innerHTML='<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>';
 header.insertBefore(button,document.getElementById("settingsButton"));
 const dialog=document.createElement("dialog");dialog.id="saDialog";
-dialog.innerHTML='<div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-detail" id="saHardware"></div><div class="sa-toolbar"><select id="saPeriod" aria-label="Period"><option value="1h">1 h</option><option value="24h" selected>24 h</option><option value="7d">7 d</option><option value="30d">30 d</option><option value="90d">90 d</option></select><span id="saStatus" role="status" class="sa-detail"></span><button id="saRefresh" type="button"></button></div><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section>';
+dialog.innerHTML='<div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-detail" id="saHardware"></div><div class="sa-toolbar"><select id="saPeriod" aria-label="Period"><option value="1h">1 h</option><option value="24h" selected>24 h</option><option value="7d">7 d</option><option value="30d">30 d</option><option value="90d">90 d</option></select><span id="saStatus" role="status" class="sa-detail"></span><button id="saRefresh" type="button"></button></div><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><select id="saMode"><option value="auto"></option><option value="manual"></option><option value="disabled"></option></select><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section>';
 document.body.append(dialog);
 const $=id=>document.getElementById(id);
 const lang=()=> (document.documentElement.lang||"en").toLowerCase().split("-")[0];
@@ -265,15 +266,49 @@ const el=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.classNam
 const panel=(parent,title)=>{const p=el("section","sa-panel");p.append(el("h3","",title));parent.append(p);return p};
 const table=(p,heads,rows)=>{const wrap=el("div","sa-tablewrap"),t=el("table"),thead=el("thead"),h=el("tr"),body=el("tbody");heads.forEach(x=>h.append(el("th","",x)));thead.append(h);rows.forEach(r=>{const line=el("tr");r.forEach(x=>line.append(el("td","",x)));body.append(line)});t.append(thead,body);wrap.append(t);p.append(wrap)};
 let data=null, busy=false, timer=null, dirty=false;
+const words={
+ auto:["Automatisch","Automatic","Automatique","Automático","Automático"],
+ manual:["Manuell","Manual","Manuel","Manual","Manual"],
+ disabled:["Deaktiviert","Disabled","Désactivé","Desativado","Desactivado"],
+ model:["Modellschätzung","Model estimate","Estimation par modèle","Estimativa por modelo","Estimación por modelo"],
+ generic:["Grobe Schätzung · Typ und Größe","Rough estimate · type and size","Estimation indicative · type et capacité","Estimativa aproximada · tipo e capacidade","Estimación aproximada · tipo y capacidad"],
+ measured:["Gemessen","Measured","Mesuré","Medido","Medido"],
+ pending:["Warte auf Zählerwerte","Waiting for counters","En attente des compteurs","A aguardar contadores","Esperando contadores"],
+ legacy:["Früheres Profil","Earlier profile","Ancien profil","Perfil anterior","Perfil anterior"],
+ modules:["Arbeitsspeicher","Memory modules","Modules mémoire","Módulos de memória","Módulos de memoria"],
+ slot:["Steckplatz","Slot","Emplacement","Ranhura","Ranura"],
+ manufacturer:["Hersteller","Manufacturer","Fabricant","Fabricante","Fabricante"],
+ part:["Modell","Model","Modèle","Modelo","Modelo"],
+ size:["Größe","Size","Capacité","Capacidade","Capacidad"],
+ type:["Typ","Type","Type","Tipo","Tipo"],
+ speed:["Taktrate","Speed","Vitesse","Velocidade","Velocidad"],
+ voltage:["Spannung","Voltage","Tension","Tensão","Tensión"],
+ width:["Daten / Gesamt","Data / total","Données / total","Dados / total","Datos / total"],
+ note:["Automatisch verwendet zuerst RAPL DRAM, dann HWMON, danach Schätzwerte. Manuell gilt für alle Module zusammen. Änderungen ab der nächsten Erfassung.",
+ "Automatic uses RAPL DRAM first, then HWMON, then estimates. Manual power covers all modules. Changes apply from the next sample.",
+ "Priorité automatique aux compteurs RAPL DRAM, puis à HWMON et aux estimations. La valeur manuelle couvre tous les modules. Effet au prochain relevé.",
+ "O modo automático dá prioridade a RAPL DRAM, depois a HWMON e às estimativas. O valor manual abrange todos os módulos. Aplica-se a partir da próxima leitura.",
+ "El modo automático prioriza RAPL DRAM, luego HWMON y las estimaciones. El valor manual cubre todos los módulos. Se aplica desde la próxima lectura."]
+};
+const word=k=>words[k]?.[({de:0,en:1,fr:2,pt:3,es:4})[lang()]??1]??tr("Keine Daten","Unavailable");
+const origin=k=>["rapl","hwmon"].includes(k)?word("measured")+" · "+(k==="rapl"?"RAPL DRAM":"HWMON"):word(k);
+function editMode(){
+ const manual=$("saMode").value==="manual";
+ $("saWatts").disabled=!manual;$("saWatts").required=manual;
+ $("saWatts").hidden=$("saProfileLabel").hidden=!manual;
+}
 function labels(){
   $("saPeriod").setAttribute("aria-label",tr("Zeitraum","Period"));
   button.title=tr("Systemanalyse","System analysis");button.setAttribute("aria-label",button.title);
   $("saTitle").textContent=button.title;$("saRefresh").textContent=tr("Aktualisieren","Refresh");
   $("saClose").setAttribute("aria-label",tr("Schließen","Close"));
   $("saProfileTitle").textContent=tr("RAM-Energieprofil","RAM energy profile");
-  $("saProfileLabel").textContent=tr("Geschätzte Gesamtleistung (W)","Estimated total power (W)");
+  $("saProfileLabel").textContent=word("manual")+" · RAM (W)";
   $("saSave").textContent=tr("Speichern","Save");
-  $("saProfileNote").textContent=tr("Keine direkte RAM-Energiemessung. Fester, änderbarer Modellwert für alle Module; unabhängig von belegten GiB. Leeres Feld deaktiviert die Schätzung. Änderungen gelten nur für neue Messungen.","No direct RAM energy measurement. Fixed, editable model value for all modules; independent of occupied GiB. Leave blank to disable. Changes apply only to new samples.");
+  $("saProfileNote").textContent=word("note");
+  $("saMode").setAttribute("aria-label",$("saProfileTitle").textContent);
+  for(const o of $("saMode").options)o.textContent=word(o.value);
+  editMode();
 }
 function severity(v,w,c){return !Number.isFinite(v)?"":v>=c?"sa-bad":v>=w?"sa-warn":""}
 function tile(parent,name,v,suffix,detail,bar,level="",n=2){
@@ -295,8 +330,8 @@ function render(){
  labels();if(!data)return;
  const root=$("saContent");root.replaceChildren();
  const r=data.latest,stats=data.summary||{},hw=data.hardware||{},mods=hw.modules||[];
- $("saHardware").textContent=[hw.cpu,mods.length?mods.length+" × "+mods[0].Size+" "+mods[0].Type+" · "+(mods[0]["Part Number"]||""):""].filter(Boolean).join(" | ");
- if(!dirty)$("saWatts").value=data.profile.watts??"";
+ $("saHardware").textContent=[hw.cpu,hw.board,mods.length?word("modules")+" × "+mods.length:""].filter(Boolean).join(" | ");
+ if(!dirty){$("saMode").value=data.profile.source;$("saWatts").value=data.profile.watts??"";editMode()}
  if(!r){root.append(el("p","sa-note",tr("Messung wird aufgebaut. Der erste CPU-Durchschnitt erscheint nach etwa einer Minute.","Collecting samples. The first CPU average appears after about a minute.")));return}
  const status=new Date(r.ts*1000).toLocaleString(locale());$("saStatus").textContent=status+" · "+data.count+" "+tr("Messungen","samples")+(Date.now()/1000-r.ts>180?" · "+tr("Veraltet","Stale"):"");
  const avg=(k,u)=>tr("Ø ","Avg ")+unit(stats[k]?.avg,u)+" · "+tr("Max ","Max ")+unit(stats[k]?.max,u);
@@ -304,12 +339,21 @@ function render(){
  tile(grid,tr("CPU-Auslastung","CPU usage"),r.cpu,"%",avg("cpu","%"),r.cpu,severity(r.cpu,75,90));
  tile(grid,tr("RAM-Auslastung","RAM usage"),r.ram_pct,"%",unit(r.ram_gib,"GiB")+" / "+unit(r.ram_total,"GiB"),r.ram_pct,severity(r.ram_pct,80,95));
  tile(grid,tr("CPU-Package","CPU package"),r.package_w,"W",tr("RAPL-Sensor · unvalidiert","RAPL sensor · unvalidated")+" · "+avg("package_w","W"),null);
- tile(grid,tr("RAM-Leistung","RAM power"),r.ram_w,"W",tr("Verbrauch geschätzt","Estimated consumption")+" · "+avg("ram_w","W"),null);
+ tile(grid,tr("RAM-Leistung","RAM power"),r.ram_w,"W",origin(r.ram_source),null);
  tile(grid,tr("I/O-Wartezeit","I/O wait"),r.iowait,"%",avg("iowait","%"),r.iowait,severity(r.iowait,10,30));
  const swap=r.swap_total?100*r.swap_gib/r.swap_total:0;
  tile(grid,"Swap",r.swap_gib,"GiB",unit(r.swap_total,"GiB")+" "+tr("Gesamt","total"),swap,severity(swap,70,90));
  tile(grid,tr("I/O-Druck (full)","I/O pressure (full)"),r.io_pressure,"%",avg("io_pressure","%"),r.io_pressure,severity(r.io_pressure,10,30));
  tile(grid,"FFmpeg",r.ffmpeg,tr("Prozesse","processes"),tr("Threads: ","Threads: ")+r.ffmpeg_threads+" · "+tr("Max ","Max ")+fmt(stats.ffmpeg?.max,0),null,severity(r.ffmpeg,10,25),0);
+ if(mods.length){
+   const memory=panel(root,word("modules"));
+   table(memory,["slot","manufacturer","part","size","type","speed","voltage","width"].map(word).concat("Rank"),mods.map(m=>{
+     const total=parseInt(m["Total Width"]),bits=parseInt(m["Data Width"]);
+     const detail=[m.Type,m["Form Factor"],m["Type Detail"],total>bits?"ECC*":""].filter(Boolean).join(" · ");
+     return [m.Locator,m.Manufacturer,m["Part Number"],m.Size,detail,m["Configured Memory Speed"]||m.Speed,m["Configured Voltage"],[m["Data Width"],m["Total Width"]].map(x=>x||"—").join(" / "),m.Rank].map(x=>x||"—");
+   }));
+   if(mods.some(m=>parseInt(m["Total Width"])>parseInt(m["Data Width"])))memory.append(el("p","sa-note",["* ECC laut Busbreite möglich. Aktiver Schutz nicht bestätigt.","* Bus width suggests ECC. Active protection unconfirmed.","* Largeur compatible ECC. Activation non confirmée.","* Largura compatível com ECC. Ativação não confirmada.","* Ancho compatible con ECC. Activación sin confirmar."][({de:0,en:1,fr:2,pt:3,es:4})[lang()]??1]));
+ }
  const health=panel(root,tr("Automatische Systembewertung","Automatic system assessment"));
  const checks=[[tr("CPU","CPU"),stats.cpu?.avg,stats.cpu?.max,75,90],[tr("RAM","RAM"),stats.ram_pct?.avg,stats.ram_pct?.max,80,95],[tr("I/O-Wartezeit","I/O wait"),stats.iowait?.avg,stats.iowait?.max,10,30],[tr("I/O-Druck","I/O pressure"),stats.io_pressure?.avg,stats.io_pressure?.max,10,30],[tr("Speicherdruck","Memory pressure"),stats.memory_pressure?.avg,stats.memory_pressure?.max,1,10],[tr("FFmpeg-Prozesse","FFmpeg processes"),stats.ffmpeg?.avg,stats.ffmpeg?.max,10,25]];
  for(const [name,a,m,w,c] of checks){const level=severity(m,w,c);const line=el("div","sa-line");line.append(el("span","",name+" · Ø "+fmt(a)+" / "+tr("Max ","Max ")+fmt(m)),el("span",level,!Number.isFinite(m)?tr("Keine Daten","Unavailable"):level==="sa-bad"?tr("Kritische Spitze","Critical peak"):level?tr("Erhöhte Spitze","Elevated peak"):tr("Unauffällig","Normal")));health.append(line)}
@@ -317,11 +361,11 @@ function render(){
  const trend=panel(root,tr("Ressourcenverlauf (%)","Resource history (%)"));
  chart(trend,data.history,[["cpu","CPU","#62ce9a"],["ram_pct","RAM","#73adf3"],["iowait",tr("I/O-Wartezeit","I/O wait"),"#f0b765"],["io_pressure",tr("I/O-Druck","I/O pressure"),"#ee8696"]],100);
  const power=panel(root,tr("Leistungsaufnahme (W)","Power (W)"));
- chart(power,data.history,[["package_w",tr("CPU-Package (RAPL)","CPU package (RAPL)"),"#73adf3"],["ram_w",tr("RAM (geschätzt)","RAM (estimated)"),"#f0b765"]]);
+ chart(power,data.history,[["package_w",tr("CPU-Package (RAPL)","CPU package (RAPL)"),"#73adf3"],["ram_w","RAM","#f0b765"]]);
  const energy=panel(root,tr("Energie im gewählten Zeitraum","Energy in selected period"));
  const price=data.tariff?.price_per_kwh,currency=data.tariff?.currency||"EUR";
  function cost(wh){if(!Number.isFinite(wh)||!Number.isFinite(price))return "—";try{return "≈ "+new Intl.NumberFormat(locale(),{style:"currency",currency}).format(wh/1000*price)}catch(_){return "—"}}
- table(energy,[tr("Komponente","Component"),"Wh","kWh",tr("Kosten","Cost")],[[tr("CPU-Package (RAPL, unvalidiert)","CPU package (RAPL, unvalidated)"),fmt(data.totals.package_wh),fmt(Number.isFinite(data.totals.package_wh)?data.totals.package_wh/1000:null,4),cost(data.totals.package_wh)],[tr("RAM (geschätzt)","RAM (estimated)"),fmt(data.totals.ram_wh),fmt(Number.isFinite(data.totals.ram_wh)?data.totals.ram_wh/1000:null,4),cost(data.totals.ram_wh)]]);
+ table(energy,[tr("Komponente","Component"),"Wh","kWh",tr("Kosten","Cost")],[[tr("CPU-Package (RAPL, unvalidiert)","CPU package (RAPL, unvalidated)"),fmt(data.totals.package_wh),fmt(Number.isFinite(data.totals.package_wh)?data.totals.package_wh/1000:null,4),cost(data.totals.package_wh)],...Object.entries(data.ram_sources||{}).map(([k,wh])=>["RAM · "+origin(k),fmt(wh),fmt(wh/1000,4),cost(wh)])]);
  energy.append(el("p","sa-note",tr("Nur erfasste Intervalle, keine Hochrechnung. Kein Gesamtverbrauch des NAS; Sensorbereiche können sich überschneiden. RAPL und Zenpower können abweichen.","Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.")+" · "+unit(data.coverage_seconds/3600,"h")));
  const svc=panel(root,tr("Systemdienste","System services"));
  table(svc,[tr("Dienst","Service"),"CPU %","Ø CPU %","Max CPU %","RAM MiB","Max RAM MiB","Swap MiB"],Object.entries(data.services||{}).map(([k,v])=>{const x=r.services?.[k]||{}, mib=z=>Number.isFinite(z)?fmt(z/1048576,1):"—";return [k,fmt(x.cpu,3),fmt(v.cpu?.avg,3),fmt(v.cpu?.max,3),mib(x.ram),mib(v.ram?.max),mib(x.swap)]}));
@@ -332,7 +376,7 @@ function render(){
  table(disks,[tr("Laufwerk","Disk"),tr("Lesen MiB/s","Read MiB/s"),tr("Schreiben MiB/s","Write MiB/s"),tr("Aktiv %","Busy %"),tr("Wartezeit ms","Await ms"),tr("Warteschlange","Queue")],Object.entries(r.disks||{}).map(([k,v])=>[k,fmt(v.read_mib_s),fmt(v.write_mib_s),fmt(v.busy_pct),fmt(v.await_ms),fmt(v.queue)]));
  disks.append(el("p","sa-note",tr("Kernel-Zähler, keine SMART-Abfragen. RAID und Mitgliedslaufwerke nicht addieren.","Kernel counters, no SMART requests. Do not add RAID and member drives.")));
  const sensors=panel(root,tr("Hardware-Sensoren (Momentaufnahme)","Hardware sensors (snapshot)"));
- table(sensors,[tr("Sensor","Sensor"),tr("Wert","Value")],Object.entries(r.sensors||{}).map(([k,v])=>[k,unit(v,k.endsWith("°C")?"°C":"W")]));
+ table(sensors,[tr("Sensor","Sensor"),tr("Wert","Value")],Object.entries(r.sensors||{}).map(([k,v])=>[k,unit(v,k.endsWith("°C")?"°C":k.endsWith(" RPM")?"RPM":"W")]));
 }
 async function load(){
  if(busy||!dialog.open)return;busy=true;$("saRefresh").disabled=true;
@@ -345,8 +389,9 @@ $("saClose").addEventListener("click",()=>dialog.close());
 dialog.addEventListener("close",()=>{clearInterval(timer);timer=null;button.focus()});
 $("saRefresh").addEventListener("click",load);
 $("saPeriod").addEventListener("change",()=>{if(busy){$("saStatus").textContent=tr("Bitte aktualisieren","Please refresh");return}load()});
+$("saMode").addEventListener("change",()=>{dirty=true;editMode()});
 $("saWatts").addEventListener("input",()=>dirty=true);
-$("saProfileForm").addEventListener("submit",async e=>{e.preventDefault();const raw=$("saWatts").value.trim(),v=raw===""?null:Number(raw);if(v!==null&&(!Number.isFinite(v)||v<0||v>200))return;$("saSave").disabled=true;try{const response=await fetch("/api/system-analysis/ram-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({watts:v})});if(!response.ok)throw Error("HTTP "+response.status);dirty=false;await load()}catch(e){$("saStatus").textContent=tr("Speichern fehlgeschlagen: ","Save failed: ")+e.message}finally{$("saSave").disabled=false}});
+$("saProfileForm").addEventListener("submit",async e=>{e.preventDefault();const raw=$("saWatts").value.trim(),v=$("saMode").value==="manual"?Number(raw):null;if(v!==null&&(!Number.isFinite(v)||v<0||v>200))return;$("saSave").disabled=true;try{const response=await fetch("/api/system-analysis/ram-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({watts:v,automatic:$("saMode").value==="auto"})});if(!response.ok)throw Error("HTTP "+response.status);dirty=false;await load()}catch(e){$("saStatus").textContent=tr("Speichern fehlgeschlagen: ","Save failed: ")+e.message}finally{$("saSave").disabled=false}});
 new MutationObserver(()=>{labels();if(dialog.open&&data)render()}).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
 labels();
 })();

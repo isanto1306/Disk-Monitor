@@ -65,29 +65,47 @@ def get_hardware():
         for block in result.stdout.split("\nMemory Device\n")[1:]:
             info = {}
             for line in block.splitlines():
-                m = re.match(r"\s+(Size|Type|Manufacturer|Part Number|Rank|Configured Voltage|Configured Memory Speed):\s*(.+)", line)
+                m = re.match(r"\s+(Size|Type|Type Detail|Locator|Form Factor|Total Width|Data Width|Speed|Manufacturer|Part Number|Rank|Configured Voltage|Configured Memory Speed):\s*(.+)", line)
                 if m:
                     info[m[1]] = m[2].strip()
             if re.match(r"^\d+\s+(MB|GB|MiB|GiB|TB|TiB)$", info.get("Size", "")):
                 modules.append(info)
     except (OSError, subprocess.SubprocessError):
         pass
-    return {"cpu": cpu, "modules": modules}
+    board = [read(SYS / "class/dmi/id" / k) for k in ("board_vendor", "board_name")]
+    return {"cpu": cpu, "modules": modules, "board": " ".join(filter(None, board))}
 
 
 def profile():
     with LOCK:
         try:
             v = json.loads(PROFILE.read_text())
-            w = v.get("watts")
-            if w is None or (isinstance(w, (int, float)) and math.isfinite(w) and 0 <= w <= 200):
+            w = v["watts"]
+            if w is None:
+                return {"watts": None, "source": "disabled"}
+            if type(w) in (int, float) and 0 <= w <= 200:
                 return {"watts": w, "source": "manual"}
-        except (OSError, ValueError, TypeError, AttributeError):
+        except (OSError, ValueError, TypeError, KeyError):
             pass
-    modules = HARDWARE["modules"]
+    return {"watts": None, "source": "auto"}
+
+
+def estimate(modules):
     if len(modules) == 2 and all(m.get("Part Number") == "CT16G4SFRA32A.8FF1" for m in modules):
-        return {"watts": 2.4, "source": "model"}
-    return {"watts": None, "source": "unconfigured"}
+        return 2.4, "model"
+    # Coarse planning assumptions per 8 GiB DIMM, not manufacturer data.
+    # Limit extrapolation and do not infer server module power from capacity.
+    base = {"DDR3": 3.0, "DDR4": 2.5, "DDR5": 3.5}
+    total = 0
+    for m in modules:
+        size = re.fullmatch(r"(\d+) (Mi?B|Gi?B)", m.get("Size", ""))
+        if not size or m.get("Type") not in base:
+            return None, "unavailable"
+        gib = int(size[1]) / (1024 if size[2].startswith("M") else 1)
+        if not 2 <= gib <= 64 or re.search(r"\bRegistered|LRDIMM|Load.Reduce", m.get("Type Detail", ""), re.I):
+            return None, "unavailable"
+        total += base[m["Type"]] * (1 + 0.2 * math.log2(gib / 8))
+    return (round(total, 1), "generic") if total else (None, "unavailable")
 
 
 def pressure(kind):
@@ -113,22 +131,26 @@ def rapl():
         if e is not None and max_e and max_e > 0:
             found[name] = (e, max_e)
         for child in p.glob("*"):
-            if read(child / "name") == "core":
+            domain = (read(child / "name") or "").lower()
+            if domain in ("core", "dram"):
                 e, max_e = number(child / "energy_uj"), number(child / "max_energy_range_uj")
                 if e is not None and max_e and max_e > 0:
-                    found[name + ":core"] = (e, max_e)
+                    found.setdefault(name + ":" + domain, (e, max_e))
     return found
 
 
-def delta_energy(current, previous, duration, core=False):
-    keys = [k for k in current if k.endswith(":core") == core]
-    if not keys or not 0 < duration <= 180 or set(keys) != {k for k in previous if k.endswith(":core") == core}:
+def delta_energy(current, previous, duration, domain="package"):
+    suffix = "" if domain == "package" else domain
+    keys = {k for k in current if k.partition(":")[2] == suffix}
+    if not keys or not 0 < duration <= 180:
+        return None
+    if keys != {k for k in previous if k.partition(":")[2] == suffix}:
         return None
     deltas = []
     for k in keys:
         v, maximum = current[k]
         old, oldmax = previous[k]
-        if maximum != oldmax:
+        if maximum != oldmax or not (0 <= v <= maximum and 0 <= old <= maximum):
             return None
         delta = (v - old) % maximum
         # Reject implausible discontinuities rather than recording a spike.
@@ -139,23 +161,74 @@ def delta_energy(current, previous, duration, core=False):
 
 
 def hwmon():
-    result = {}
-    for d in (SYS / "class/hwmon").glob("hwmon*"):
+    sensors, ram, dimms = {}, [], {}
+    for d in sorted((SYS / "class/hwmon").glob("hwmon*")):
         name = read(d / "name")
-        if name not in ("zenpower", "amdgpu", "k10temp", "coretemp"):
+        # Never poll disk temperatures or storage controllers from this worker.
+        if not name or name.startswith(("drivetemp", "nvme", "hddtemp", "smart", "megaraid")):
             continue
-        for p in d.glob("power*_input"):
-            v = number(p)
-            if v is not None:
-                label = read(d / (p.name.replace("_input", "_label"))) or p.stem
-                result[name + " " + label] = v / 1e6
-        for p in d.glob("temp*_input"):
-            v = number(p)
-            if v is not None:
-                label = read(d / (p.name.replace("_input", "_label"))) or p.stem
-                if -30 <= v / 1000 <= 150:
-                    result[name + " " + label + " °C"] = v / 1000
-    return result
+        try:
+            path = d.resolve(strict=True)
+            if any(re.fullmatch(r"block|ata\d+|nvme\d*|host\d+|target.*|usb-storage", part)
+                   for part in path.parts):
+                continue
+            files = {f.name for f in d.iterdir()}
+        except (OSError, RuntimeError):
+            continue
+        prefix = ("RAM " if name.startswith(("jc42", "spd5118", "dimmtemp")) else "") + name + " " + d.name
+        for f in sorted(files):
+            match = re.fullmatch(r"((power|fan|temp)\d+)_(input|average)", f)
+            if not match:
+                continue
+            channel, kind, mode = match.groups()
+            if mode == "average" and (kind != "power" or channel + "_input" in files):
+                continue
+            if channel + "_fault" in files and number(d / (channel + "_fault")):
+                continue
+            if channel + "_enable" in files and number(d / (channel + "_enable")) == 0:
+                continue
+            value = number(d / f)
+            if value is None:
+                continue
+            label = (read(d / (channel + "_label")) or "") if channel + "_label" in files else ""
+            key = " ".join(filter(None, (prefix, channel, label)))
+            if kind == "temp" and -60000 <= value <= 180000:
+                sensors[key + " °C"] = value / 1000
+            elif kind == "fan" and 0 <= value <= 200000:
+                sensors[key + " RPM"] = value
+            elif kind == "power" and 0 <= value < 100000000000:
+                watts = value / 1e6
+                sensors[key] = watts
+                # Exclude GPU memory, individual rails and ambiguous labels.
+                if name.startswith(("amdgpu", "i915", "xe", "nouveau", "nvidia", "radeon")):
+                    continue
+                tag = re.sub(r"[-_ ]+", " ", label.lower()).strip()
+                if re.fullmatch(r"(total )?(dram|ram|system memory|memory|dimms)( power| total)?", tag):
+                    ram.append(watts)
+                elif re.fullmatch(r"dimm ?[a-z]*[0-9]+( power)?", tag):
+                    dimms.setdefault(tag.removesuffix(" power").replace(" ", ""), []).append(watts)
+    if len(ram) == 1:
+        return sensors, ram[0]
+    if not ram and dimms and len(dimms) == len(HARDWARE["modules"]) and all(len(v) == 1 for v in dimms.values()):
+        return sensors, sum(v[0] for v in dimms.values())
+    return sensors, None
+
+
+def ram_power(config, energies, prev, dt, sensor):
+    if config["source"] != "auto":
+        return config["watts"], config["source"]
+    packages = {k for k in energies if ":" not in k}
+    domains = {k.split(":")[0] for k in energies if k.endswith(":dram")}
+    if domains and packages <= domains:
+        if prev:
+            wh = delta_energy(energies, prev["energy"], dt, "dram")
+            if wh is not None:
+                return wh * 3600 / dt, "rapl"
+        if sensor is None:
+            return None, "pending"
+    if sensor is not None:
+        return sensor, "hwmon"
+    return estimate(HARDWARE["modules"])
 
 
 def service_data():
@@ -242,22 +315,26 @@ def sample():
            "cpu_pressure": pressure("cpu").get("some"), "package_w": None, "package_wh": None,
            "core_w": None, "ram_w": None, "ram_wh": None, "ffmpeg": count,
            "ffmpeg_threads": threads, "ffmpeg_rss_mib": rss, "ffmpeg_groups": groups,
-           "sensors": hwmon(), "services": {}, "disks": {}}
-    ram_profile = profile()
-    row["ram_w"] = ram_profile["watts"]
+           "sensors": {}, "services": {}, "disks": {}}
+    row["sensors"], sensor = hwmon()
+    row["ram_w"], row["ram_source"] = ram_power(profile(), energies, prev, dt, sensor)
+    current["ram_w"], current["ram_source"] = row["ram_w"], row["ram_source"]
     if prev and 0 < dt <= 180:
         changes = [a-b for a,b in zip(ticks, prev["ticks"])]
         sum_ticks = sum(changes)
         if sum_ticks > 0 and all(x >= 0 for x in changes):
             row["cpu"] = 100 * (sum_ticks - changes[3] - changes[4]) / sum_ticks
             row["iowait"] = 100 * changes[4] / sum_ticks
-        for core, key in ((False, "package"), (True, "core")):
-            wh = delta_energy(energies, prev["energy"], dt, core)
+        for key in ("package", "core"):
+            wh = delta_energy(energies, prev["energy"], dt, key)
             if wh is not None:
                 row[key + "_wh"] = wh
                 row[key + "_w"] = wh * 3600 / dt
-        if row["ram_w"] is not None:
+        if row["ram_source"] == "rapl":
             row["ram_wh"] = row["ram_w"] * dt / 3600
+        elif row["ram_w"] is not None and prev.get("ram_source") == row["ram_source"] and (
+                row["ram_source"] == "hwmon" or prev["ram_w"] == row["ram_w"]):
+            row["ram_wh"] = (row["ram_w"] + prev["ram_w"]) * dt / 7200
         for dev, values in disks.items():
             old = prev["disks"].get(dev)
             if old is None:
@@ -321,6 +398,7 @@ def summary(rows, keys):
 
 
 class RamProfile(BaseModel):
+    automatic: bool = False
     watts: float | None = Field(default=None, ge=0, le=200, allow_inf_nan=False)
 
 
@@ -347,6 +425,7 @@ def install(app, require_auth):
         cutoff = time.time() - RANGES[period]
         # Stream records to keep RAM bounded even for a 90-day history.
         points, batch = [], []
+        ram_sources = {}
         totals = {"package_wh": None, "ram_wh": None}
         stats, svc = {}, {name: {} for name in SERVICES}
         latest = start = None
@@ -385,6 +464,9 @@ def install(app, require_auth):
                 count += 1
                 coverage += row.get("dt",0)
                 accumulate(stats,row,METRICS)
+                if row.get("ram_wh") is not None:
+                    source = row.get("ram_source", "legacy")
+                    ram_sources[source] = ram_sources.get(source, 0) + row["ram_wh"]
                 for k in totals:
                     if row.get(k) is not None:
                         totals[k] = (totals[k] or 0) + row[k]
@@ -402,13 +484,16 @@ def install(app, require_auth):
             tariff = {}
         return {"hardware":HARDWARE,"profile":profile(),"latest":latest,
                 "count":count,"start":start,"summary":finish(stats),
-                "history":points,"totals":totals,"services":{k:finish(v) for k,v in svc.items()},
+                "history":points,"ram_sources":ram_sources,"totals":totals,"services":{k:finish(v) for k,v in svc.items()},
                 "tariff":tariff,"coverage_seconds":coverage}
 
     @app.put("/api/system-analysis/ram-profile")
     def save_profile(payload: RamProfile, request: Request):
         require_auth(request)
         with LOCK:
+            if payload.automatic:
+                PROFILE.unlink(missing_ok=True)
+                return {"watts": None, "source": "auto"}
             tmp = PROFILE.with_suffix(".tmp")
             tmp.write_text(json.dumps({"watts":payload.watts}, allow_nan=False))
             tmp.replace(PROFILE)
