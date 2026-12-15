@@ -29,6 +29,10 @@
 #saProfileForm{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
 #saWatts{width:100px}
 @media(max-width:550px){#saDialog{padding:12px}.sa-grid{grid-template-columns:1fr 1fr}.sa-tile{padding:9px}.sa-value{font-size:21px}}
+#saButton,#saButton:hover,#saButton:active,#saButton:focus-visible{border:0!important;background:transparent!important;box-shadow:none!important;border-radius:0;padding:0}
+#saButton:focus-visible{outline:2px solid #73adf3;outline-offset:2px}
+.sa-head h2{margin:0!important}
+#saClose{margin-left:auto}
 </style>
 <script id="disk-monitor-system-analysis-script">
 (() => {
@@ -41,18 +45,223 @@ button.setAttribute("aria-haspopup","dialog");
 button.innerHTML='<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>';
 header.insertBefore(button,document.getElementById("settingsButton"));
 const dialog=document.createElement("dialog");dialog.id="saDialog";
-dialog.innerHTML='<div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" type="button">✕</button></div><div class="sa-detail" id="saHardware"></div><div class="sa-toolbar"><select id="saPeriod" aria-label="Period"><option value="1h">1 h</option><option value="24h" selected>24 h</option><option value="7d">7 d</option><option value="30d">30 d</option><option value="90d">90 d</option></select><span id="saStatus" role="status" class="sa-detail"></span><button id="saRefresh" type="button"></button></div><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section>';
+dialog.innerHTML='<div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-detail" id="saHardware"></div><div class="sa-toolbar"><select id="saPeriod" aria-label="Period"><option value="1h">1 h</option><option value="24h" selected>24 h</option><option value="7d">7 d</option><option value="30d">30 d</option><option value="90d">90 d</option></select><span id="saStatus" role="status" class="sa-detail"></span><button id="saRefresh" type="button"></button></div><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section>';
 document.body.append(dialog);
 const $=id=>document.getElementById(id);
-const de=()=>document.documentElement.lang.toLowerCase().startsWith("de");
-const tr=(a,b)=>de()?a:b;
-const fmt=(v,n=2)=>Number.isFinite(v)?new Intl.NumberFormat(de()?"de-DE":"en-US",{minimumFractionDigits:n,maximumFractionDigits:n}).format(v):"—";
+const lang=()=> (document.documentElement.lang||"en").toLowerCase().split("-")[0];
+const locale=()=>({de:"de-DE",en:"en-GB",fr:"fr-FR",pt:"pt-PT",es:"es-ES"}[lang()]||"en-GB");
+const translations={
+  "fr": {
+    "System analysis": "Analyse système",
+    "Refresh": "Actualiser",
+    "Close": "Fermer",
+    "RAM energy profile": "Profil énergétique de la RAM",
+    "Estimated total power (W)": "Puissance totale estimée (W)",
+    "Save": "Enregistrer",
+    "No direct RAM energy measurement. Fixed, editable model value for all modules; independent of occupied GiB. Leave blank to disable. Changes apply only to new samples.": "Pas de mesure directe de l’énergie de la RAM. Valeur fixe et modifiable pour tous les modules, indépendante des GiB occupés. Laisser vide pour désactiver l’estimation. Les modifications ne concernent que les nouvelles mesures.",
+    "Not enough samples yet.": "Pas encore assez de mesures.",
+    "Collecting samples. The first CPU average appears after about a minute.": "Collecte des mesures. La première moyenne CPU apparaît après environ une minute.",
+    "samples": "mesures",
+    "Stale": "Périmé",
+    "Avg ": "Moy. ",
+    "CPU usage": "Utilisation du CPU",
+    "RAM usage": "Utilisation de la RAM",
+    "CPU package": "Package CPU",
+    "RAPL sensor · unvalidated": "Capteur RAPL · non validé",
+    "RAM power": "Puissance RAM",
+    "Estimated consumption": "Consommation estimée",
+    "I/O wait": "Attente E/S",
+    "total": "au total",
+    "I/O pressure (full)": "Pression E/S (full)",
+    "processes": "processus",
+    "Threads: ": "Threads : ",
+    "Automatic system assessment": "Évaluation automatique du système",
+    "CPU": "CPU",
+    "RAM": "RAM",
+    "I/O pressure": "Pression E/S",
+    "Memory pressure": "Pression mémoire",
+    "FFmpeg processes": "Processus FFmpeg",
+    "Unavailable": "Indisponible",
+    "Critical peak": "Pic critique",
+    "Elevated peak": "Pic élevé",
+    "Normal": "Normal",
+    "Thresholds are diagnostic hints for the selected period, not proof of failure. FFmpeg is counted system-wide.": "Les seuils sont des indications de diagnostic pour la période choisie, pas une preuve de panne. FFmpeg est compté à l’échelle du système.",
+    "Resource history (%)": "Historique des ressources (%)",
+    "Power (W)": "Puissance (W)",
+    "CPU package (RAPL)": "Package CPU (RAPL)",
+    "RAM (estimated)": "RAM (estimée)",
+    "Energy in selected period": "Énergie sur la période choisie",
+    "Component": "Composant",
+    "Cost": "Coût",
+    "CPU package (RAPL, unvalidated)": "Package CPU (RAPL, non validé)",
+    "Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.": "Uniquement les intervalles mesurés, sans extrapolation. Il ne s’agit pas de la consommation totale du NAS ; les domaines des capteurs peuvent se chevaucher. RAPL et Zenpower peuvent différer.",
+    "System services": "Services système",
+    "Service": "Service",
+    "Missing values: host cgroup unavailable. RAM can include file cache.": "Valeurs manquantes : cgroup hôte indisponible. La RAM peut inclure le cache de fichiers.",
+    "FFmpeg ownership (current)": "Attribution FFmpeg (actuelle)",
+    "Group": "Groupe",
+    "Processes": "Processus",
+    "Disk I/O (current)": "E/S des disques (actuelles)",
+    "Disk": "Disque",
+    "Read MiB/s": "Lecture MiB/s",
+    "Write MiB/s": "Écriture MiB/s",
+    "Busy %": "Actif %",
+    "Queue": "File d’attente",
+    "Kernel counters, no SMART requests. Do not add RAID and member drives.": "Compteurs du noyau, sans requêtes SMART. Ne pas additionner le RAID et ses disques membres.",
+    "Hardware sensors (snapshot)": "Capteurs matériels (instantané)",
+    "Sensor": "Capteur",
+    "Value": "Valeur",
+    "Telemetry unavailable: ": "Mesures indisponibles : ",
+    "Please refresh": "Veuillez actualiser",
+    "Save failed: ": "Échec de l’enregistrement : ",
+    "Period": "Période",
+    "Await ms": "Attente ms",
+    "Max ": "Max "
+  },
+  "pt": {
+    "System analysis": "Análise do sistema",
+    "Refresh": "Atualizar",
+    "Close": "Fechar",
+    "RAM energy profile": "Perfil energético da RAM",
+    "Estimated total power (W)": "Potência total estimada (W)",
+    "Save": "Guardar",
+    "No direct RAM energy measurement. Fixed, editable model value for all modules; independent of occupied GiB. Leave blank to disable. Changes apply only to new samples.": "Sem medição direta da energia da RAM. Valor fixo e editável para todos os módulos, independente dos GiB ocupados. Deixe em branco para desativar a estimativa. As alterações aplicam-se apenas a novas medições.",
+    "Not enough samples yet.": "Ainda não existem medições suficientes.",
+    "Collecting samples. The first CPU average appears after about a minute.": "A recolher medições. A primeira média do CPU surge após cerca de um minuto.",
+    "samples": "medições",
+    "Stale": "Desatualizado",
+    "Avg ": "Média ",
+    "CPU usage": "Utilização do CPU",
+    "RAM usage": "Utilização da RAM",
+    "CPU package": "Package do CPU",
+    "RAPL sensor · unvalidated": "Sensor RAPL · não validado",
+    "RAM power": "Potência da RAM",
+    "Estimated consumption": "Consumo estimado",
+    "I/O wait": "Espera de E/S",
+    "total": "total",
+    "I/O pressure (full)": "Pressão de E/S (full)",
+    "processes": "processos",
+    "Threads: ": "Threads: ",
+    "Automatic system assessment": "Avaliação automática do sistema",
+    "CPU": "CPU",
+    "RAM": "RAM",
+    "I/O pressure": "Pressão de E/S",
+    "Memory pressure": "Pressão de memória",
+    "FFmpeg processes": "Processos FFmpeg",
+    "Unavailable": "Indisponível",
+    "Critical peak": "Pico crítico",
+    "Elevated peak": "Pico elevado",
+    "Normal": "Normal",
+    "Thresholds are diagnostic hints for the selected period, not proof of failure. FFmpeg is counted system-wide.": "Os limites são indicações de diagnóstico para o período selecionado, não prova de avaria. O FFmpeg é contabilizado em todo o sistema.",
+    "Resource history (%)": "Histórico de recursos (%)",
+    "Power (W)": "Potência (W)",
+    "CPU package (RAPL)": "Package do CPU (RAPL)",
+    "RAM (estimated)": "RAM (estimada)",
+    "Energy in selected period": "Energia no período selecionado",
+    "Component": "Componente",
+    "Cost": "Custo",
+    "CPU package (RAPL, unvalidated)": "Package do CPU (RAPL, não validado)",
+    "Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.": "Apenas intervalos medidos, sem extrapolação. Não representa o consumo total do NAS; os domínios dos sensores podem sobrepor-se. RAPL e Zenpower podem divergir.",
+    "System services": "Serviços do sistema",
+    "Service": "Serviço",
+    "Missing values: host cgroup unavailable. RAM can include file cache.": "Valores em falta: cgroup do anfitrião indisponível. A RAM pode incluir a cache de ficheiros.",
+    "FFmpeg ownership (current)": "Atribuição do FFmpeg (atual)",
+    "Group": "Grupo",
+    "Processes": "Processos",
+    "Disk I/O (current)": "E/S dos discos (atual)",
+    "Disk": "Disco",
+    "Read MiB/s": "Leitura MiB/s",
+    "Write MiB/s": "Escrita MiB/s",
+    "Busy %": "Ativo %",
+    "Queue": "Fila de espera",
+    "Kernel counters, no SMART requests. Do not add RAID and member drives.": "Contadores do kernel, sem consultas SMART. Não somar o RAID e os respetivos discos membros.",
+    "Hardware sensors (snapshot)": "Sensores de hardware (instantâneo)",
+    "Sensor": "Sensor",
+    "Value": "Valor",
+    "Telemetry unavailable: ": "Medições indisponíveis: ",
+    "Please refresh": "Por favor, atualize",
+    "Save failed: ": "Falha ao guardar: ",
+    "Period": "Período",
+    "Await ms": "Espera ms",
+    "Max ": "Máx. "
+  },
+  "es": {
+    "System analysis": "Análisis del sistema",
+    "Refresh": "Actualizar",
+    "Close": "Cerrar",
+    "RAM energy profile": "Perfil energético de la RAM",
+    "Estimated total power (W)": "Potencia total estimada (W)",
+    "Save": "Guardar",
+    "No direct RAM energy measurement. Fixed, editable model value for all modules; independent of occupied GiB. Leave blank to disable. Changes apply only to new samples.": "Sin medición directa de la energía de la RAM. Valor fijo y editable para todos los módulos, independiente de los GiB ocupados. Déjelo vacío para desactivar la estimación. Los cambios solo se aplican a nuevas mediciones.",
+    "Not enough samples yet.": "Todavía no hay suficientes mediciones.",
+    "Collecting samples. The first CPU average appears after about a minute.": "Recopilando mediciones. La primera media de CPU aparece tras aproximadamente un minuto.",
+    "samples": "mediciones",
+    "Stale": "Desactualizado",
+    "Avg ": "Media ",
+    "CPU usage": "Uso de CPU",
+    "RAM usage": "Uso de RAM",
+    "CPU package": "Paquete de CPU",
+    "RAPL sensor · unvalidated": "Sensor RAPL · sin validar",
+    "RAM power": "Potencia de RAM",
+    "Estimated consumption": "Consumo estimado",
+    "I/O wait": "Espera de E/S",
+    "total": "total",
+    "I/O pressure (full)": "Presión de E/S (full)",
+    "processes": "procesos",
+    "Threads: ": "Hilos: ",
+    "Automatic system assessment": "Evaluación automática del sistema",
+    "CPU": "CPU",
+    "RAM": "RAM",
+    "I/O pressure": "Presión de E/S",
+    "Memory pressure": "Presión de memoria",
+    "FFmpeg processes": "Procesos FFmpeg",
+    "Unavailable": "No disponible",
+    "Critical peak": "Pico crítico",
+    "Elevated peak": "Pico elevado",
+    "Normal": "Normal",
+    "Thresholds are diagnostic hints for the selected period, not proof of failure. FFmpeg is counted system-wide.": "Los umbrales son indicaciones de diagnóstico para el período seleccionado, no una prueba de avería. FFmpeg se contabiliza en todo el sistema.",
+    "Resource history (%)": "Historial de recursos (%)",
+    "Power (W)": "Potencia (W)",
+    "CPU package (RAPL)": "Paquete de CPU (RAPL)",
+    "RAM (estimated)": "RAM (estimada)",
+    "Energy in selected period": "Energía en el período seleccionado",
+    "Component": "Componente",
+    "Cost": "Coste",
+    "CPU package (RAPL, unvalidated)": "Paquete de CPU (RAPL, sin validar)",
+    "Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.": "Solo intervalos medidos, sin extrapolación. No representa el consumo total del NAS; los dominios de los sensores pueden solaparse. RAPL y Zenpower pueden diferir.",
+    "System services": "Servicios del sistema",
+    "Service": "Servicio",
+    "Missing values: host cgroup unavailable. RAM can include file cache.": "Valores ausentes: cgroup del anfitrión no disponible. La RAM puede incluir la caché de archivos.",
+    "FFmpeg ownership (current)": "Asignación de FFmpeg (actual)",
+    "Group": "Grupo",
+    "Processes": "Procesos",
+    "Disk I/O (current)": "E/S de discos (actual)",
+    "Disk": "Disco",
+    "Read MiB/s": "Lectura MiB/s",
+    "Write MiB/s": "Escritura MiB/s",
+    "Busy %": "Activo %",
+    "Queue": "Cola de espera",
+    "Kernel counters, no SMART requests. Do not add RAID and member drives.": "Contadores del kernel, sin consultas SMART. No sumar el RAID y sus discos miembros.",
+    "Hardware sensors (snapshot)": "Sensores de hardware (instantánea)",
+    "Sensor": "Sensor",
+    "Value": "Valor",
+    "Telemetry unavailable: ": "Mediciones no disponibles: ",
+    "Please refresh": "Actualice los datos",
+    "Save failed: ": "Error al guardar: ",
+    "Period": "Período",
+    "Await ms": "Espera ms",
+    "Max ": "Máx. "
+  }
+};
+const tr=(a,b)=>lang()==="de"?a:(translations[lang()]?.[b]??b);
+const fmt=(v,n=2)=>Number.isFinite(v)?new Intl.NumberFormat(locale(),{minimumFractionDigits:n,maximumFractionDigits:n}).format(v):"—";
 const unit=(v,u,n=2)=>Number.isFinite(v)?fmt(v,n)+" "+u:"—";
 const el=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n};
 const panel=(parent,title)=>{const p=el("section","sa-panel");p.append(el("h3","",title));parent.append(p);return p};
 const table=(p,heads,rows)=>{const wrap=el("div","sa-tablewrap"),t=el("table"),thead=el("thead"),h=el("tr"),body=el("tbody");heads.forEach(x=>h.append(el("th","",x)));thead.append(h);rows.forEach(r=>{const line=el("tr");r.forEach(x=>line.append(el("td","",x)));body.append(line)});t.append(thead,body);wrap.append(t);p.append(wrap)};
 let data=null, busy=false, timer=null, dirty=false;
 function labels(){
+  $("saPeriod").setAttribute("aria-label",tr("Zeitraum","Period"));
   button.title=tr("Systemanalyse","System analysis");button.setAttribute("aria-label",button.title);
   $("saTitle").textContent=button.title;$("saRefresh").textContent=tr("Aktualisieren","Refresh");
   $("saClose").setAttribute("aria-label",tr("Schließen","Close"));
@@ -74,7 +283,7 @@ function chart(p,points,series,yMax){
  const start=points[0].ts,end=points.at(-1).ts, max=yMax||Math.max(1,...points.flatMap(r=>series.map(x=>Number.isFinite(r[x[0]])?r[x[0]]:0)))*1.1;
  for(let i=0;i<=4;i++){const y=12+i*37;svg("line",{x1:45,x2:790,y1:y,y2:y,stroke:"#475363","stroke-width":.6});svg("text",{x:40,y:y+4,fill:"#aab8c8","font-size":10,"text-anchor":"end"},fmt(max*(1-i/4),0))}
  for(const [key,name,color] of series){let path="",gap=true;for(const r of points){if(!Number.isFinite(r[key])){gap=true;continue}const x=45+745*(r.ts-start)/Math.max(1,end-start),y=160-148*r[key]/max;path+=(gap?"M":"L")+x.toFixed(2)+" "+y.toFixed(2)+" ";gap=false}svg("path",{d:path,stroke:color,fill:"none","stroke-width":1.6})}
- [start,end].forEach((t,i)=>svg("text",{x:i?790:45,y:180,fill:"#aab8c8","font-size":11,"text-anchor":i?"end":"start"},new Date(t*1000).toLocaleString(de()?"de-DE":"en-GB",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})));
+ [start,end].forEach((t,i)=>svg("text",{x:i?790:45,y:180,fill:"#aab8c8","font-size":11,"text-anchor":i?"end":"start"},new Date(t*1000).toLocaleString(locale(),{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})));
  p.append(s);const l=el("div","sa-legend");series.forEach(x=>{const a=el("span","",x[1]);a.style.color=x[2];l.append(a)});p.append(l);
 }
 function render(){
@@ -84,8 +293,8 @@ function render(){
  $("saHardware").textContent=[hw.cpu,mods.length?mods.length+" × "+mods[0].Size+" "+mods[0].Type+" · "+(mods[0]["Part Number"]||""):""].filter(Boolean).join(" | ");
  if(!dirty)$("saWatts").value=data.profile.watts??"";
  if(!r){root.append(el("p","sa-note",tr("Messung wird aufgebaut. Der erste CPU-Durchschnitt erscheint nach etwa einer Minute.","Collecting samples. The first CPU average appears after about a minute.")));return}
- const status=new Date(r.ts*1000).toLocaleString();$("saStatus").textContent=status+" · "+data.count+" "+tr("Messungen","samples")+(Date.now()/1000-r.ts>180?" · "+tr("Veraltet","Stale"):"");
- const avg=(k,u)=>tr("Ø ","Avg ")+unit(stats[k]?.avg,u)+" · Max "+unit(stats[k]?.max,u);
+ const status=new Date(r.ts*1000).toLocaleString(locale());$("saStatus").textContent=status+" · "+data.count+" "+tr("Messungen","samples")+(Date.now()/1000-r.ts>180?" · "+tr("Veraltet","Stale"):"");
+ const avg=(k,u)=>tr("Ø ","Avg ")+unit(stats[k]?.avg,u)+" · "+tr("Max ","Max ")+unit(stats[k]?.max,u);
  const grid=el("div","sa-grid");root.append(grid);
  tile(grid,tr("CPU-Auslastung","CPU usage"),r.cpu,"%",avg("cpu","%"),r.cpu,severity(r.cpu,75,90));
  tile(grid,tr("RAM-Auslastung","RAM usage"),r.ram_pct,"%",unit(r.ram_gib,"GiB")+" / "+unit(r.ram_total,"GiB"),r.ram_pct,severity(r.ram_pct,80,95));
@@ -95,18 +304,18 @@ function render(){
  const swap=r.swap_total?100*r.swap_gib/r.swap_total:0;
  tile(grid,"Swap",r.swap_gib,"GiB",unit(r.swap_total,"GiB")+" "+tr("Gesamt","total"),swap,severity(swap,70,90));
  tile(grid,tr("I/O-Druck (full)","I/O pressure (full)"),r.io_pressure,"%",avg("io_pressure","%"),r.io_pressure,severity(r.io_pressure,10,30));
- tile(grid,"FFmpeg",r.ffmpeg,tr("Prozesse","processes"),tr("Threads: ","Threads: ")+r.ffmpeg_threads+" · Max "+fmt(stats.ffmpeg?.max,0),null,severity(r.ffmpeg,10,25),0);
+ tile(grid,"FFmpeg",r.ffmpeg,tr("Prozesse","processes"),tr("Threads: ","Threads: ")+r.ffmpeg_threads+" · "+tr("Max ","Max ")+fmt(stats.ffmpeg?.max,0),null,severity(r.ffmpeg,10,25),0);
  const health=panel(root,tr("Automatische Systembewertung","Automatic system assessment"));
  const checks=[[tr("CPU","CPU"),stats.cpu?.avg,stats.cpu?.max,75,90],[tr("RAM","RAM"),stats.ram_pct?.avg,stats.ram_pct?.max,80,95],[tr("I/O-Wartezeit","I/O wait"),stats.iowait?.avg,stats.iowait?.max,10,30],[tr("I/O-Druck","I/O pressure"),stats.io_pressure?.avg,stats.io_pressure?.max,10,30],[tr("Speicherdruck","Memory pressure"),stats.memory_pressure?.avg,stats.memory_pressure?.max,1,10],[tr("FFmpeg-Prozesse","FFmpeg processes"),stats.ffmpeg?.avg,stats.ffmpeg?.max,10,25]];
- for(const [name,a,m,w,c] of checks){const level=severity(m,w,c);const line=el("div","sa-line");line.append(el("span","",name+" · Ø "+fmt(a)+" / Max "+fmt(m)),el("span",level,!Number.isFinite(m)?tr("Keine Daten","Unavailable"):level==="sa-bad"?tr("Kritische Spitze","Critical peak"):level?tr("Erhöhte Spitze","Elevated peak"):tr("Unauffällig","Normal")));health.append(line)}
+ for(const [name,a,m,w,c] of checks){const level=severity(m,w,c);const line=el("div","sa-line");line.append(el("span","",name+" · Ø "+fmt(a)+" / "+tr("Max ","Max ")+fmt(m)),el("span",level,!Number.isFinite(m)?tr("Keine Daten","Unavailable"):level==="sa-bad"?tr("Kritische Spitze","Critical peak"):level?tr("Erhöhte Spitze","Elevated peak"):tr("Unauffällig","Normal")));health.append(line)}
  health.append(el("p","sa-note",tr("Schwellenwerte sind Diagnosehinweise für den gewählten Zeitraum, kein Nachweis eines Defekts. FFmpeg wird systemweit gezählt.","Thresholds are diagnostic hints for the selected period, not proof of failure. FFmpeg is counted system-wide.")));
  const trend=panel(root,tr("Ressourcenverlauf (%)","Resource history (%)"));
- chart(trend,data.history,[["cpu","CPU","#62ce9a"],["ram_pct","RAM","#73adf3"],["iowait","I/O Wait","#f0b765"],["io_pressure","I/O Pressure","#ee8696"]],100);
+ chart(trend,data.history,[["cpu","CPU","#62ce9a"],["ram_pct","RAM","#73adf3"],["iowait",tr("I/O-Wartezeit","I/O wait"),"#f0b765"],["io_pressure",tr("I/O-Druck","I/O pressure"),"#ee8696"]],100);
  const power=panel(root,tr("Leistungsaufnahme (W)","Power (W)"));
  chart(power,data.history,[["package_w",tr("CPU-Package (RAPL)","CPU package (RAPL)"),"#73adf3"],["ram_w",tr("RAM (geschätzt)","RAM (estimated)"),"#f0b765"]]);
  const energy=panel(root,tr("Energie im gewählten Zeitraum","Energy in selected period"));
  const price=data.tariff?.price_per_kwh,currency=data.tariff?.currency||"EUR";
- function cost(wh){if(!Number.isFinite(wh)||!Number.isFinite(price))return "—";try{return "≈ "+new Intl.NumberFormat(de()?"de-DE":"en-US",{style:"currency",currency}).format(wh/1000*price)}catch(_){return "—"}}
+ function cost(wh){if(!Number.isFinite(wh)||!Number.isFinite(price))return "—";try{return "≈ "+new Intl.NumberFormat(locale(),{style:"currency",currency}).format(wh/1000*price)}catch(_){return "—"}}
  table(energy,[tr("Komponente","Component"),"Wh","kWh",tr("Kosten","Cost")],[[tr("CPU-Package (RAPL, unvalidiert)","CPU package (RAPL, unvalidated)"),fmt(data.totals.package_wh),fmt(Number.isFinite(data.totals.package_wh)?data.totals.package_wh/1000:null,4),cost(data.totals.package_wh)],[tr("RAM (geschätzt)","RAM (estimated)"),fmt(data.totals.ram_wh),fmt(Number.isFinite(data.totals.ram_wh)?data.totals.ram_wh/1000:null,4),cost(data.totals.ram_wh)]]);
  energy.append(el("p","sa-note",tr("Nur erfasste Intervalle, keine Hochrechnung. Kein Gesamtverbrauch des NAS; Sensorbereiche können sich überschneiden. RAPL und Zenpower können abweichen.","Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.")+" · "+unit(data.coverage_seconds/3600,"h")));
  const svc=panel(root,tr("Systemdienste","System services"));
@@ -115,7 +324,7 @@ function render(){
  const ff=panel(root,tr("FFmpeg-Zuordnung (aktuell)","FFmpeg ownership (current)"));
  table(ff,[tr("Gruppe","Group"),tr("Prozesse","Processes")],Object.entries(r.ffmpeg_groups||{}).map(([k,v])=>[k,String(v)]));
  const disks=panel(root,tr("Datenträger-I/O (aktuell)","Disk I/O (current)"));
- table(disks,[tr("Laufwerk","Disk"),tr("Lesen MiB/s","Read MiB/s"),tr("Schreiben MiB/s","Write MiB/s"),tr("Aktiv %","Busy %"),"Await ms",tr("Warteschlange","Queue")],Object.entries(r.disks||{}).map(([k,v])=>[k,fmt(v.read_mib_s),fmt(v.write_mib_s),fmt(v.busy_pct),fmt(v.await_ms),fmt(v.queue)]));
+ table(disks,[tr("Laufwerk","Disk"),tr("Lesen MiB/s","Read MiB/s"),tr("Schreiben MiB/s","Write MiB/s"),tr("Aktiv %","Busy %"),tr("Wartezeit ms","Await ms"),tr("Warteschlange","Queue")],Object.entries(r.disks||{}).map(([k,v])=>[k,fmt(v.read_mib_s),fmt(v.write_mib_s),fmt(v.busy_pct),fmt(v.await_ms),fmt(v.queue)]));
  disks.append(el("p","sa-note",tr("Kernel-Zähler, keine SMART-Abfragen. RAID und Mitgliedslaufwerke nicht addieren.","Kernel counters, no SMART requests. Do not add RAID and member drives.")));
  const sensors=panel(root,tr("Hardware-Sensoren (Momentaufnahme)","Hardware sensors (snapshot)"));
  table(sensors,[tr("Sensor","Sensor"),tr("Wert","Value")],Object.entries(r.sensors||{}).map(([k,v])=>[k,unit(v,k.endsWith("°C")?"°C":"W")]));
