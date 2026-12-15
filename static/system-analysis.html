@@ -715,7 +715,7 @@ labels();
 #dmBenchResult{font-variant-numeric:tabular-nums;color:#78dfbf;font-size:16px}
 #dmBenchActions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
 #dmBenchActions button{border:1px solid #395c82;border-radius:7px;background:#1d3043;color:#c1d6eb;font:600 12px system-ui;padding:8px 11px;cursor:pointer}
-#diskDetailsBody .detail-smart-title:has(#dmBenchLaunch){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;padding-block:10px}
+#diskDetailsBody .detail-smart-title:has(#dmBenchLaunch){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;padding:10px 16px}
 #dmBenchLaunch.smart-action-text-button {
     width: 184px !important;
     min-width: 184px;
@@ -752,7 +752,7 @@ labels();
 }
 #dmBenchLaunch.smart-action-text-button{flex:0 0 auto}
 @media(min-width:641px) and (max-width:1199px){
- #dmBenchLaunch.smart-action-text-button{width:calc(50% - 6px)!important;min-width:0;max-width:none}
+ #dmBenchLaunch.smart-action-text-button{width:calc((100% - 24px) / 3)!important;min-width:0;max-width:none}
 }
 @media(max-width:640px){
  #dmBenchLaunch.smart-action-text-button{width:100%!important;min-width:0;max-width:none}
