@@ -1,5 +1,10 @@
 <style id="disk-monitor-system-analysis">
 #saDialog{width:min(1120px,96vw);max-height:92vh;overflow:auto;box-sizing:border-box;border:1px solid #57616c;border-radius:16px;padding:20px;background:#171d25;color:#e8edf2;box-shadow:0 12px 40px #0007;font:14px system-ui,sans-serif}
+html:has(#saDialog[open]),body:has(#saDialog[open]){overflow:hidden!important;overscroll-behavior:none}
+body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
+#saDialog{overscroll-behavior:contain}
+#saDialog,#saDialog .sa-tablewrap{scrollbar-width:none}
+#saDialog::-webkit-scrollbar,#saDialog .sa-tablewrap::-webkit-scrollbar{display:none}
 #saDialog::backdrop{background:#0009}
 #saDialog *{box-sizing:border-box}
 #saDialog button,#saDialog select,#saDialog input{font:inherit;border:1px solid #586474;border-radius:7px;background:#242e3a;color:inherit;padding:8px 10px}
