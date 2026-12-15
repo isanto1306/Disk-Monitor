@@ -13,8 +13,8 @@ import email_notifications
 
 
 app = entrypoint.app
-app.version = "0.22.44-beta.5"
-entrypoint.main.app.version = "0.22.44-beta.5"
+app.version = "0.22.45-beta.1"
+entrypoint.main.app.version = "0.22.45-beta.1"
 
 email_notifications.install(app, entrypoint.main)
 
@@ -416,7 +416,7 @@ if _original_disks_route is not None:
 if entrypoint._index_html is not None:
     entrypoint._index_html = entrypoint._index_html.replace(
         '"v0.32.86"',
-        '"v0.32.106-beta.5"',
+        '"v0.32.107-beta.1"',
         1,
     )
 
@@ -2384,3 +2384,11 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
         entrypoint._index_html = entrypoint._index_html.replace(
             "</body>", energy_tariff_beta3_patch + "\n</body>", 1
         )
+
+
+# Independent host system-analysis beta module.
+import system_analysis
+system_analysis.install(app, entrypoint.main.require_auth)
+if entrypoint._index_html is not None:
+    system_analysis_html = (entrypoint.main.STATIC_DIR / "system-analysis.html").read_text(encoding="utf-8")
+    entrypoint._index_html = entrypoint._index_html.replace("</body>", system_analysis_html + "\n</body>", 1)
