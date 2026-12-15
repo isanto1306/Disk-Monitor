@@ -1,13 +1,41 @@
 <style id="disk-monitor-system-analysis">
-#saDialog{width:min(1120px,96vw);max-height:92vh;overflow:auto;box-sizing:border-box;border:1px solid #57616c;border-radius:16px;padding:20px;background:#171d25;color:#e8edf2;box-shadow:0 12px 40px #0007;font:14px system-ui,sans-serif}
+#saDialog{width:min(1120px,96vw);height:92vh;height:92dvh;max-height:96vh;overflow:hidden;box-sizing:border-box;border:1px solid rgba(91,156,255,.52);border-radius:14px;padding:0;background:#17222c;color:#d7e0e8;box-shadow:0 24px 70px rgba(0,0,0,.62);font:14px system-ui,sans-serif}
+#saDialog[open]{display:flex;flex-direction:column}
+#saDialog .sa-fixed{flex:none;padding:16px 20px;background:#1d2a36;border-bottom:1px solid rgba(91,156,255,.52);overflow-wrap:anywhere}
+#saHardware{margin-top:5px}
+#saDialog .sa-toolbar{margin:12px 0 0}
+#saStatus{flex:1;text-align:center;min-width:0}
+#saScroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 20px 20px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#658bb6 #13202c}
+#saScroll::-webkit-scrollbar{width:5px}
+#saScroll::-webkit-scrollbar-thumb{background:#658bb6;border-radius:6px}
+#saScroll::-webkit-scrollbar-track{background:#13202c}
+#saScroll:focus-visible{outline:1px solid #73adf3;outline-offset:-2px}
+.sa-modules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,395px),1fr));gap:12px}
+.sa-module{min-width:0;margin:0;padding:6px 12px;border:1px solid #354c62;border-radius:9px;background:#17222c}
+.sa-module>div{display:grid;grid-template-columns:minmax(0,34%) minmax(0,1fr);gap:10px;padding:7px 0;line-height:1.4;overflow-wrap:anywhere;white-space:normal}
+.sa-module>div+div{border-top:1px solid #2b3d4c}
+.sa-module dt{color:#aab8c8}
+.sa-module dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.sa-module>div:first-child dd{color:#a9d5ff;font-weight:600}
+@media(max-width:550px){
+ #saDialog .sa-fixed,#saScroll{padding:10px}
+ #saDialog .sa-toolbar{gap:6px}
+ #saStatus{order:3;flex:0 0 100%}
+ .sa-module{padding:4px 8px;font-size:13px}
+}
+@media(max-height:460px){
+ #saDialog .sa-fixed{padding:4px 10px}
+ #saDialog .sa-toolbar{margin-top:4px}
+ #saDialog .sa-head h2{font-size:16px}
+}
 html:has(#saDialog[open]),body:has(#saDialog[open]){overflow:hidden!important;overscroll-behavior:none}
 body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 #saDialog{overscroll-behavior:contain}
 #saDialog,#saDialog .sa-tablewrap{scrollbar-width:none}
 #saDialog::-webkit-scrollbar,#saDialog .sa-tablewrap::-webkit-scrollbar{display:none}
-#saDialog::backdrop{background:#0009}
+#saDialog::backdrop{background:rgba(3,8,13,.76)}
 #saDialog *{box-sizing:border-box}
-#saDialog button,#saDialog select,#saDialog input{font:inherit;border:1px solid #586474;border-radius:7px;background:#242e3a;color:inherit;padding:8px 10px}
+#saDialog button,#saDialog select,#saDialog input{font:inherit;border:1px solid #586474;border-radius:7px;background:#0d151d;color:inherit;padding:8px 10px}
 #saDialog button{cursor:pointer}
 #saDialog button:disabled{opacity:.5;cursor:default}
 #saDialog h2,#saDialog h3{margin:0 0 12px}
@@ -15,7 +43,7 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 .sa-head,.sa-toolbar,.sa-line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .sa-toolbar{margin:14px 0}
 .sa-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
-.sa-tile,.sa-panel{background:#202934;border:1px solid #43505e;border-radius:10px;padding:13px;min-width:0}
+.sa-tile,.sa-panel{background:rgba(16,28,39,.62);border:1px solid #354c62;border-radius:10px;padding:13px;min-width:0}
 .sa-panel{margin-top:12px}
 .sa-label,.sa-detail{color:#aab8c8;font-size:12px}
 .sa-value{font-size:26px;font-weight:650;margin:6px 0;font-variant-numeric:tabular-nums}
@@ -33,7 +61,7 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 .sa-note{font-size:12px;color:#aab8c8;line-height:1.55;margin:10px 0}
 #saProfileForm{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
 #saWatts{width:100px}
-@media(max-width:550px){#saDialog{padding:12px}.sa-grid{grid-template-columns:1fr 1fr}.sa-tile{padding:9px}.sa-value{font-size:21px}}
+@media(max-width:550px){.sa-grid{grid-template-columns:1fr 1fr}.sa-tile{padding:9px}.sa-value{font-size:21px}}
 #saButton,#saButton:hover,#saButton:active,#saButton:focus-visible{border:0!important;background:transparent!important;box-shadow:none!important;border-radius:0;padding:0}
 #saButton:focus-visible{outline:2px solid #73adf3;outline-offset:2px}
 .sa-head h2{margin:0!important}
@@ -51,7 +79,7 @@ button.setAttribute("aria-haspopup","dialog");
 button.innerHTML='<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>';
 header.insertBefore(button,document.getElementById("settingsButton"));
 const dialog=document.createElement("dialog");dialog.id="saDialog";
-dialog.innerHTML='<div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-detail" id="saHardware"></div><div class="sa-toolbar"><select id="saPeriod" aria-label="Period"><option value="1h">1 h</option><option value="24h" selected>24 h</option><option value="7d">7 d</option><option value="30d">30 d</option><option value="90d">90 d</option></select><span id="saStatus" role="status" class="sa-detail"></span><button id="saRefresh" type="button"></button></div><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><select id="saMode"><option value="auto"></option><option value="manual"></option><option value="disabled"></option></select><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section>';
+dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-detail" id="saHardware"></div><div class="sa-toolbar"><select id="saPeriod" aria-label="Period"><option value="1h">1 h</option><option value="24h" selected>24 h</option><option value="7d">7 d</option><option value="30d">30 d</option><option value="90d">90 d</option></select><span id="saStatus" role="status" class="sa-detail"></span><button id="saRefresh" type="button"></button></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><select id="saMode"><option value="auto"></option><option value="manual"></option><option value="disabled"></option></select><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
 document.body.append(dialog);
 const $=id=>document.getElementById(id);
 const lang=()=> (document.documentElement.lang||"en").toLowerCase().split("-")[0];
@@ -327,6 +355,10 @@ function chart(p,points,series,yMax){
  p.append(s);const l=el("div","sa-legend");series.forEach(x=>{const a=el("span","",x[1]);a.style.color=x[2];l.append(a)});p.append(l);
 }
 function render(){
+ const scroller=$("saScroll"),offset=scroller.scrollTop;
+ try{renderContent()}finally{scroller.scrollTop=offset}
+}
+function renderContent(){
  labels();if(!data)return;
  const root=$("saContent");root.replaceChildren();
  const r=data.latest,stats=data.summary||{},hw=data.hardware||{},mods=hw.modules||[];
@@ -347,11 +379,21 @@ function render(){
  tile(grid,"FFmpeg",r.ffmpeg,tr("Prozesse","processes"),tr("Threads: ","Threads: ")+r.ffmpeg_threads+" · "+tr("Max ","Max ")+fmt(stats.ffmpeg?.max,0),null,severity(r.ffmpeg,10,25),0);
  if(mods.length){
    const memory=panel(root,word("modules"));
-   table(memory,["slot","manufacturer","part","size","type","speed","voltage","width"].map(word).concat("Rank"),mods.map(m=>{
+   const modules=el("div","sa-modules");
+   memory.append(modules);
+   const fields=["slot","manufacturer","part","size","type","speed","voltage","width"].map(word).concat("Rank");
+   mods.forEach((m,index)=>{
      const total=parseInt(m["Total Width"]),bits=parseInt(m["Data Width"]);
      const detail=[m.Type,m["Form Factor"],m["Type Detail"],total>bits?"ECC*":""].filter(Boolean).join(" · ");
-     return [m.Locator,m.Manufacturer,m["Part Number"],m.Size,detail,m["Configured Memory Speed"]||m.Speed,m["Configured Voltage"],[m["Data Width"],m["Total Width"]].map(x=>x||"—").join(" / "),m.Rank].map(x=>x||"—");
-   }));
+     const values=[m.Locator,m.Manufacturer,m["Part Number"],m.Size,detail,m["Configured Memory Speed"]||m.Speed,m["Configured Voltage"],[m["Data Width"],m["Total Width"]].map(x=>x||"—").join(" / "),m.Rank].map(x=>x||"—");
+     const card=el("dl","sa-module");
+     fields.forEach((field,i)=>{
+       const row=el("div");
+       row.append(el("dt","",i===0?field+" · #"+(index+1):field),el("dd","",values[i]));
+       card.append(row);
+     });
+     modules.append(card);
+   });
    if(mods.some(m=>parseInt(m["Total Width"])>parseInt(m["Data Width"])))memory.append(el("p","sa-note",["* ECC laut Busbreite möglich. Aktiver Schutz nicht bestätigt.","* Bus width suggests ECC. Active protection unconfirmed.","* Largeur compatible ECC. Activation non confirmée.","* Largura compatível com ECC. Ativação não confirmada.","* Ancho compatible con ECC. Activación sin confirmar."][({de:0,en:1,fr:2,pt:3,es:4})[lang()]??1]));
  }
  const health=panel(root,tr("Automatische Systembewertung","Automatic system assessment"));
