@@ -25,12 +25,14 @@ STOP = threading.Event()
 THREAD = None
 HARDWARE = {"modules": [], "cpu": None}
 PREV = None
+STARTED = None
+FAILURE = None
 LOGGER = logging.getLogger(__name__)
 
 
 def read(path):
     try:
-        return path.read_text().strip()
+        return path.read_text(encoding="utf-8", errors="replace").strip()
     except OSError:
         return None
 
@@ -158,7 +160,7 @@ def get_hardware():
     modules = []
     try:
         result = subprocess.run(["dmidecode", "-t", "17"], capture_output=True,
-                                text=True, timeout=8, check=True)
+                                text=True, errors="replace", timeout=8, check=True)
         for block in result.stdout.split("\nMemory Device\n")[1:]:
             info = {}
             for line in block.splitlines():
@@ -217,7 +219,9 @@ def pressure(kind):
         parts = line.split()
         if parts and parts[0] in ("some", "full"):
             try:
-                result[parts[0]] = float(next(x.split("=")[1] for x in parts[1:] if x.startswith("avg60=")))
+                value = float(next(x.split("=")[1] for x in parts[1:] if x.startswith("avg60=")))
+                if 0 <= value <= 100:
+                    result[parts[0]] = value
             except (StopIteration, ValueError):
                 pass
     return result
@@ -231,13 +235,13 @@ def rapl():
         if not re.fullmatch(r"package-\d+", name):
             continue
         e, max_e = number(p / "energy_uj"), number(p / "max_energy_range_uj")
-        if e is not None and max_e and max_e > 0:
+        if e is not None and max_e and 0 <= e <= max_e:
             found[name] = (e, max_e)
         for child in p.glob("*"):
             domain = (read(child / "name") or "").lower()
             if domain in ("core", "dram"):
                 e, max_e = number(child / "energy_uj"), number(child / "max_energy_range_uj")
-                if e is not None and max_e and max_e > 0:
+                if e is not None and max_e and 0 <= e <= max_e:
                     found.setdefault(name + ":" + domain, (e, max_e))
     return found
 
@@ -286,11 +290,13 @@ def hwmon():
             channel, kind, mode = match.groups()
             if mode == "average" and (kind != "power" or channel + "_input" in files):
                 continue
-            if channel + "_fault" in files and number(d / (channel + "_fault")):
+            if channel + "_fault" in files and number(d / (channel + "_fault")) != 0:
                 continue
-            if channel + "_enable" in files and number(d / (channel + "_enable")) == 0:
+            if channel + "_enable" in files and number(d / (channel + "_enable")) != 1:
                 continue
             value = number(d / f)
+            if kind == "power" and mode == "input" and (value is None or not 0 <= value < 100000000000) and channel + "_average" in files:
+                value = number(d / (channel + "_average"))
             if value is None:
                 continue
             label = (read(d / (channel + "_label")) or "") if channel + "_label" in files else ""
@@ -380,8 +386,18 @@ def disk_data():
         f = line.split()
         if len(f) < 14 or not re.fullmatch(r"sd[a-z]+|nvme\d+n\d+|md\d+|vd[a-z]+|mmcblk\d+", f[2]):
             continue
-        result[f[2]] = tuple(map(int, (f[3], f[5], f[6], f[7], f[9], f[10], f[12], f[13])))
+        values = (f[3], f[5], f[6], f[7], f[9], f[10], f[12], f[13])
+        if all(v.isascii() and v.isdecimal() and len(v) <= 20 for v in values):
+            result[f[2]] = tuple(map(int, values))
     return result
+
+
+def optional(reader, fallback):
+    try:
+        return reader()
+    except (OSError, ValueError, OverflowError, RuntimeError):
+        LOGGER.warning("Skipping unavailable telemetry: %s", reader.__name__, exc_info=True)
+        return fallback
 
 
 def sample():
@@ -397,12 +413,12 @@ def sample():
     mem = kv(PROC / "meminfo")
     total = mem.get("MemTotal", 0)
     available = mem.get("MemAvailable")
-    if not total or available is None:
+    if total <= 0 or available is None or not 0 <= available <= total:
         raise RuntimeError("Host memory statistics unavailable")
-    services = service_data()
-    energies = rapl()
-    disks = disk_data()
-    count, threads, rss, groups = ffmpeg_data()
+    services = optional(service_data, {})
+    energies = optional(rapl, {})
+    disks = optional(disk_data, {})
+    count, threads, rss, groups = optional(ffmpeg_data, (None, None, None, {}))
     current = {"mono": mono, "ticks": ticks, "services": services, "energy": energies, "disks": disks}
     prev = PREV
     PREV = current
@@ -419,7 +435,7 @@ def sample():
            "core_w": None, "ram_w": None, "ram_wh": None, "ffmpeg": count,
            "ffmpeg_threads": threads, "ffmpeg_rss_mib": rss, "ffmpeg_groups": groups,
            "sensors": {}, "services": {}, "disks": {}}
-    row["sensors"], sensor = hwmon()
+    row["sensors"], sensor = optional(hwmon, ({}, None))
     row["ram_w"], row["ram_source"] = ram_power(profile(), energies, prev, dt, sensor)
     current["ram_w"], current["ram_source"] = row["ram_w"], row["ram_source"]
     if prev and 0 < dt <= 180:
@@ -466,7 +482,8 @@ def connect():
 
 
 def worker():
-    global HARDWARE
+    global HARDWARE, FAILURE, STARTED, PREV
+    STARTED, FAILURE, PREV = time.monotonic(), None, None
     try:
         HARDWARE = get_hardware()
     except Exception:
@@ -474,15 +491,19 @@ def worker():
     last_cleanup = 0
     while not STOP.is_set():
         begin = time.monotonic()
+        phase = "sampleError"
         try:
             row = sample()
+            phase = "cacheError"
             with connect() as db:
                 db.execute("INSERT OR REPLACE INTO samples VALUES (?,?)",
                            (row["ts"], json.dumps(row, allow_nan=False, separators=(",",":"))))
                 if row["ts"] - last_cleanup > 86400:
                     db.execute("DELETE FROM samples WHERE ts < ?", (row["ts"]-RANGES["90d"],))
                     last_cleanup = row["ts"]
+            FAILURE = None
         except Exception:
+            FAILURE = phase
             LOGGER.exception("System analysis sample failed")
         STOP.wait(max(1, 60-(time.monotonic()-begin)))
 
@@ -571,7 +592,11 @@ def install(app, require_auth):
                 points.append({"ts":batch[-1]["ts"], **{k:v["avg"] for k,v in agg.items()}})
                 batch.clear()
 
-        with connect() as db:
+        try:
+            connection = connect()
+        except sqlite3.Error:
+            raise HTTPException(503, "cacheError")
+        with connection as db:
             total_rows = db.execute("SELECT COUNT(*) FROM samples WHERE ts >= ?", (cutoff,)).fetchone()[0]
             step = max(1, math.ceil(total_rows/180))
             for (payload,) in db.execute("SELECT payload FROM samples WHERE ts >= ? ORDER BY ts",(cutoff,)):
@@ -603,7 +628,11 @@ def install(app, require_auth):
             tariff = json.loads((CACHE/"energy_tariff.json").read_text())
         except (OSError,ValueError):
             tariff = {}
-        return {"hardware":HARDWARE,"profile":profile(),"latest":latest,
+        problem = FAILURE
+        if not problem and STARTED is not None and time.monotonic() - STARTED > 180:
+            if latest is None or time.time()-latest["ts"] > 180:
+                problem = "staleError"
+        return {"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
                 "count":count,"start":start,"summary":finish(stats),
                 "history":points,"ram_sources":ram_sources,"totals":totals,"services":{k:finish(v) for k,v in svc.items()},
                 "tariff":tariff,"coverage_seconds":coverage}

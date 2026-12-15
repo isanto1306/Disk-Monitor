@@ -347,6 +347,9 @@ const panel=(parent,title)=>{const p=el("section","sa-panel");p.append(el("h3","
 const table=(p,heads,rows)=>{const wrap=el("div","sa-tablewrap"),t=el("table"),thead=el("thead"),h=el("tr"),body=el("tbody");heads.forEach(x=>h.append(el("th","",x)));thead.append(h);rows.forEach(r=>{const line=el("tr");r.forEach(x=>line.append(el("td","",x)));body.append(line)});t.append(thead,body);wrap.append(t);p.append(wrap)};
 let data=null, busy=false, timer=null, dirty=false;
 const words={
+ sampleError:["Messung fehlgeschlagen. Zugriff auf /host/proc und Containerprotokoll prüfen.","Sampling failed. Check /host/proc access and the container log.","Échec de la mesure. Vérifiez l’accès à /host/proc et le journal du conteneur.","Falha na leitura. Verifique o acesso a /host/proc e o registo do contentor.","Error de medición. Comprueba el acceso a /host/proc y el registro del contenedor."],
+ cacheError:["Messdatenbank nicht verfügbar. Freien Platz und Schreibrechte für /app/cache prüfen.","Measurement database unavailable. Check free space and write access to /app/cache.","Base de mesures indisponible. Vérifiez l’espace libre et les droits en écriture sur /app/cache.","Base de dados indisponível. Verifique o espaço livre e a permissão de escrita em /app/cache.","Base de datos no disponible. Comprueba el espacio libre y los permisos de escritura en /app/cache."],
+ staleError:["Seit über drei Minuten keine neue Messung. Containerprotokoll prüfen.","No new sample for over three minutes. Check the container log.","Aucune mesure depuis plus de trois minutes. Vérifiez le journal du conteneur.","Sem novas medições há mais de três minutos. Verifique o registo do contentor.","Sin mediciones nuevas desde hace más de tres minutos. Comprueba el registro del contenedor."],
  board:["Mainboard","Motherboard","Carte mère","Placa principal","Placa base"],
  socket:["Sockel-Nr.","Socket ID","Nº de socket","ID do socket","ID del socket"],
  architecture:["Architektur","Architecture","Architecture","Arquitetura","Arquitectura"],
@@ -629,8 +632,11 @@ function renderContent(){
  const root=$("saContent");root.replaceChildren();
  const r=data.latest,stats=data.summary||{},hw=data.hardware||{},mods=hw.modules||[];
  if(!dirty){$("saMode").value=data.profile.source;$("saWatts").value=data.profile.watts??"";editMode()}
- if(!r){root.append(el("p","sa-note",tr("Messung wird aufgebaut. Der erste CPU-Durchschnitt erscheint nach etwa einer Minute.","Collecting samples. The first CPU average appears after about a minute.")));return}
- const status=new Date(r.ts*1000).toLocaleString(locale());$("saStatus").textContent=status+" · "+data.count+" "+tr("Messungen","samples")+(Date.now()/1000-r.ts>180?" · "+tr("Veraltet","Stale"):"");
+ if(data.problem)root.append(el("p","sa-note sa-warn",word(data.problem)));
+ if(!r){
+   $("saStatus").textContent=tr("Keine Daten","Unavailable");
+   if(!data.problem)root.append(el("p","sa-note",tr("Messung wird aufgebaut. Der erste CPU-Durchschnitt erscheint nach etwa einer Minute.","Collecting samples. The first CPU average appears after about a minute.")));return}
+ const status=new Date(r.ts*1000).toLocaleString(locale());$("saStatus").textContent=status+" · "+data.count+" "+tr("Messungen","samples")+(data.problem||Date.now()/1000-r.ts>180?" · "+tr("Veraltet","Stale"):"");
  const avg=(k,u)=>tr("Ø ","Avg ")+unit(stats[k]?.avg,u)+" · "+tr("Max ","Max ")+unit(stats[k]?.max,u);
  const grid=el("div","sa-grid");root.append(grid);
  tile(grid,"cpu",tr("CPU-Auslastung","CPU usage"),r.cpu,"%",avg("cpu","%"),r.cpu,severity(r.cpu,75,90));
@@ -691,11 +697,25 @@ function renderContent(){
 async function load(){
  if(busy||!dialog.open)return;busy=true;$("saRefresh").disabled=true;
  for(const b of $("saPeriod").children)b.disabled=true;
- try{const response=await fetch("/api/system-analysis?period="+encodeURIComponent($("saPeriod").value),{cache:"no-store"});if(!response.ok)throw Error("HTTP "+response.status);data=await response.json();render()}
+ try{const response=await fetch("/api/system-analysis?period="+encodeURIComponent($("saPeriod").value),{cache:"no-store"});if(!response.ok){
+   if(response.status===503&&(await response.json()).detail==="cacheError"){
+     $("saStatus").textContent=word("cacheError");return;
+   }
+   throw Error("HTTP "+response.status)
+ }data=await response.json();render()}
  catch(e){$("saStatus").textContent=tr("Messdaten nicht verfügbar: ","Telemetry unavailable: ")+e.message}
  finally{busy=false;$("saRefresh").disabled=false;for(const b of $("saPeriod").children)b.disabled=false}
 }
-button.addEventListener("click",()=>{if(!dialog.open){dialog.showModal();load();timer=setInterval(()=>{if(!boardDialog.open&&!help.open&&["1h","24h"].includes($("saPeriod").value))load()},60000)}});
+function autoRefresh(){
+ if(!dialog.open||document.hidden||boardDialog.open||help.open||busy)return;
+ load();
+}
+button.addEventListener("click",()=>{
+ if(dialog.open)return;
+ dialog.showModal();load();
+ timer=setInterval(autoRefresh,60000);
+});
+document.addEventListener("visibilitychange",autoRefresh);
 $("saClose").addEventListener("click",()=>dialog.close());
 dialog.addEventListener("close",()=>{if(boardDialog.open)boardDialog.close();if(help.open)help.close();clearInterval(timer);timer=null;button.focus()});
 $("saRefresh").addEventListener("click",load);
