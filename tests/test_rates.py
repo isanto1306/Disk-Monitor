@@ -1,21 +1,61 @@
-from tempfile import TemporaryDirectory
+"""Safety and measurement checks for the manual speed test."""
+import os
+import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from app import system_analysis as sa
+from fastapi import FastAPI, HTTPException
+from app import benchmark as bench
 
 
-def test_drive_counters():
-    with TemporaryDirectory() as tmp, patch.object(sa, "PROC", Path(tmp)):
-        assert sa.drive_counters("sda") is None
-        (Path(tmp)/"diskstats").write_text(
-            "8 1 sda1 1 0 100 0 2 0 99 0 0 0 0\n"
-            "8 0 sda 1 0 4096 0 2 0 2048 0 0 0 0\n"
-            "259 0 nvme0n1 1 0 8192 0 2 0 4096 0 0 0 0\n")
-        assert sa.drive_counters("sda")["read"] == 4096
-        assert sa.drive_counters("sda")["write"] == 2048
-        assert sa.drive_counters("nvme0n1")["read"] == 8192
-        assert sa.drive_counters("sdb") is None
+def test_confirmation():
+    app=FastAPI()
+    bench.install(app,lambda r:None)
+    start=app.routes[-1].endpoint
+    req=type("Request",(),{"headers":{}})()
+    payload=bench.TestRequest(device="sda",sequence="4",confirmed=False)
+    with patch.object(bench,"run_test") as run:
+        for confirmed,headers in [(True,{}),(False,{"x-disk-monitor-test":"confirmed"})]:
+            payload.confirmed=confirmed
+            req.headers=headers
+            try:
+                start(req,payload)
+            except HTTPException as e:
+                assert e.status_code==403
+            else:
+                raise AssertionError()
+        run.assert_not_called()
+        payload.confirmed=True
+        start(req,payload)
+        run.assert_called_once()
+        assert not payload.write
 
 
-if __name__ == "__main__":
-    test_drive_counters()
+def test_mappings():
+    with tempfile.TemporaryDirectory() as tmp:
+        root=Path(tmp)
+        base=root/"block/sda"
+        base.mkdir(parents=True)
+        (base/"diskseq").write_text("5")
+        (base/"sda1").mkdir()
+        (base/"sda1/partition").touch()
+        part=root/"class/block/sda1"
+        (part/"holders").mkdir(parents=True)
+        (part/"dev").write_text("8:1")
+        with patch.object(bench,"SYS",root),patch.object(bench,"HOST",root):
+            assert bench.identity("sda","5")==base
+            for name,seq in [("sda","4"),("../sda","5"),("sda1","5")]:
+                try:
+                    bench.identity(name,seq)
+                except HTTPException:
+                    continue
+                raise AssertionError()
+            (root/"mountinfo").write_text("1 2 8:1 / /media/test rw - ext4 /dev/sda1 rw\n2 2 9:0 / /media/raid rw - ext4 /dev/md0 rw\n")
+            assert list(bench.data_mount(base))==[("/media/test","1")]
+            (part/"holders/md0").touch()
+            assert not list(bench.data_mount(base))
+
+
+if __name__=="__main__":
+    test_confirmation()
+    test_mappings()
+    print("Safety checks OK")

@@ -704,83 +704,84 @@ labels();
 </script>
 
 <style>
-#dmDriveRates{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:9px;color:#aab8c8;font-size:12px}
-#dmDriveRates[hidden]{display:none}
-#dmDriveRates>span{display:inline-flex;align-items:baseline;gap:6px;flex-wrap:wrap}
-#dmDriveRates strong{font-size:14px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;color:#65d5aa}
-#dmDriveRates>span+span strong{color:#86bcff}
+#dmBench{width:min(460px,92vw);max-height:86vh;border:1px solid #496b8e;border-radius:14px;background:#17222c;color:#e8edf2;padding:0;box-shadow:0 20px 60px #0009;scrollbar-width:thin;font:14px/1.5 system-ui,sans-serif}
+#dmBench::backdrop{background:#03080dbe}
+#dmBench .dmBenchHead{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#1d2a36;border-bottom:1px solid #354c62}
+#dmBench h3{margin:0;font:600 16px system-ui}
+#dmBench section{padding:16px 18px}
+#dmBench p{margin:10px 0;white-space:pre-line}
+#dmBenchTarget{overflow-wrap:anywhere}
+#dmBenchMessage{color:#ffcf80}
+#dmBenchResult{font-variant-numeric:tabular-nums;color:#78dfbf;font-size:16px}
+#dmBenchActions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
+#dmBenchLaunch,#dmBenchActions button{border:1px solid #395c82;border-radius:7px;background:#1d3043;color:#c1d6eb;font:600 12px system-ui;padding:8px 11px;cursor:pointer}
+#dmBenchLaunch{margin-top:8px}
+#dmBenchLaunch:hover,#dmBenchActions button:hover{background:#294768}
+#dmBenchActions #dmBenchStart{background:#244875;border-color:#5387c5}
+#dmBench [hidden],#dmBenchLaunch[hidden]{display:none!important}
+#dmBench button:disabled{opacity:.55;cursor:wait}
+#dmBench label{display:flex;align-items:flex-start;gap:8px;margin:12px 0}
 </style>
-<script id="disk-live-rates">
+<script id="disk-speed-test">
 (()=>{
- "use strict";
- const overlay=document.getElementById("diskDetailsOverlay");
- const title=document.getElementById("diskDetailsSubtitle");
- if(!overlay||!title)return;
- const box=document.createElement("div");
- box.id="dmDriveRates";box.hidden=true;
- title.after(box);
- const fields=[0,1].map(()=>{
-   const row=document.createElement("span"),label=document.createElement("span"),value=document.createElement("strong");
-   row.append(label,value);box.append(row);return {label,value};
- });
- const words={de:["Lesen","Schreiben"],en:["Read","Write"],fr:["Lecture","Écriture"],pt:["Leitura","Escrita"],es:["Lectura","Escritura"]};
- let active="",timer,controller,previous=null,values=null;
- function current(){
-   if(document.hidden||!overlay.classList.contains("visible")||!state.selectedDevice||state.selectedRaid)return "";
-   const disk=state.disks.find(d=>d.device===state.selectedDevice);
-   return disk?String(disk.device).replace(/^\/dev\//,""):"";
- }
- function format(rate,locale){
-   if(!Number.isFinite(rate)||rate<0)return "—";
-   const n=rate===0?2:rate<1024?0:rate<1048576?1:rate<1073741824?2:3;
-   const digits=n?2:0;
-   return (rate/1024**n).toLocaleString(locale,{minimumFractionDigits:digits,maximumFractionDigits:digits})+" "+["B/s","KiB/s","MiB/s","GiB/s"][n];
- }
- function paint(){
-   const lang=state.language||"en";
-   fields.forEach(({label,value},i)=>{
-     label.textContent=(words[lang]||words.en)[i];
-     value.textContent=format(values?.[i],lang);
-   });
- }
- function rates(a,b){
-   if(!a||!b||a.device!==b.device||a.id!==b.id)return null;
-   const dt=b.time-a.time;
-   if(!(dt>0&&dt<10)||b.read<a.read||b.write<a.write)return null;
-   return [(b.read-a.read)*512/dt,(b.write-a.write)*512/dt];
- }
- async function poll(){
-   const device=active,request=new AbortController();
-   controller=request;
-   const timeout=setTimeout(()=>request.abort(),5000);
-   try{
-     const response=await fetch("/api/disk-rates?device="+encodeURIComponent(device),{cache:"no-store",signal:request.signal});
-     if(!response.ok)throw Error();
-     const sample=await response.json();
-     if(controller!==request||current()!==device)return;
-     values=rates(previous,sample);previous=sample;
-   }catch{
-     if(controller!==request)return;
-     previous=values=null;
-   }finally{
-     clearTimeout(timeout);
-     if(controller===request&&current()===device){
-       paint();timer=setTimeout(poll,2000);
-     }
-   }
- }
- function sync(){
-   const next=current();
-   if(active===next){if(active)paint();return}
-   clearTimeout(timer);controller?.abort();controller=null;
-   active=next;previous=values=null;box.hidden=!active;
-   if(active){paint();poll()}
- }
+ const overlay=document.getElementById("diskDetailsOverlay"),subtitle=document.getElementById("diskDetailsSubtitle");
+ if(!overlay||!subtitle)return;
+ const launch=document.createElement("button"),modal=document.createElement("dialog");
+ launch.type="button";launch.id="dmBenchLaunch";launch.setAttribute("aria-haspopup","dialog");subtitle.after(launch);
+ modal.id="dmBench";modal.setAttribute("aria-labelledby","dmBenchTitle");modal.setAttribute("aria-describedby","dmBenchMessage");
+ modal.innerHTML='<div class="dmBenchHead"><h3 id="dmBenchTitle"></h3><button type="button" class="disk-details-close">×</button></div><section><strong id="dmBenchTarget"></strong><p id="dmBenchMessage"></p><label><input type="checkbox"><span></span></label><p id="dmBenchResult" role="status"></p><div id="dmBenchActions"><button type="button" autofocus></button><button type="button" id="dmBenchStart"></button></div></section>';
+ document.body.append(modal);
+ const q=s=>modal.querySelector(s),close=q(".dmBenchHead button"),cancel=q("#dmBenchActions button"),start=q("#dmBenchStart"),write=q("input"),message=q("#dmBenchMessage"),result=q("#dmBenchResult");
+ const copy={
+ de:["Speed-Test","Achtung: Eine schlafende Festplatte wird aufgeweckt. Der Test liest 128 MiB und kann andere Zugriffe kurz verlangsamen.","Zusätzlich 128 MiB in eine temporäre Datei schreiben. Sie wird automatisch entfernt.","Abbrechen","Test starten","Test läuft …","Lesen","Schreiben","Schließen","Schreibtest ausgelassen. Kein geeignetes einzelnes Datenvolume mit mindestens 1.152 MiB freiem Platz gefunden.","Test fehlgeschlagen oder Direktzugriff nicht unterstützt.","Laufwerk nicht eindeutig erkannt. Bitte Details neu öffnen.","Ein Test läuft bereits.","Schreibtest fehlgeschlagen oder nicht unterstützt."],
+ en:["Speed test","Warning: This wakes a sleeping drive. Reading 128 MiB may briefly slow other operations.","Also write 128 MiB to an automatically removed temporary file.","Cancel","Start test","Testing …","Read","Write","Close","Write skipped. No eligible single-drive volume with at least 1,152 MiB free.","Test failed or direct I/O unsupported.","Drive identity unavailable. Reopen details.","Another test is running.","Write failed or unsupported."],
+ fr:["Test de débit","Attention, le test réveille le disque en veille. La lecture de 128 Mio peut ralentir les autres accès.","Écrire aussi 128 Mio dans un fichier temporaire supprimé automatiquement.","Annuler","Démarrer","Test en cours …","Lecture","Écriture","Fermer","Écriture ignorée. Aucun volume individuel compatible avec 1 152 Mio libres.","Échec ou accès direct non pris en charge.","Disque non identifié. Rouvrez les détails.","Un test est déjà en cours.","Écriture impossible ou non prise en charge."],
+ pt:["Teste de velocidade","Atenção, o teste acorda o disco em repouso. A leitura de 128 MiB pode atrasar outros acessos.","Escrever também 128 MiB num ficheiro temporário eliminado automaticamente.","Cancelar","Iniciar teste","A testar …","Leitura","Escrita","Fechar","Escrita ignorada. Sem volume individual compatível com 1 152 MiB livres.","Falha ou acesso direto não suportado.","Disco não identificado. Reabra os detalhes.","Já existe um teste em curso.","Falha na escrita ou operação não suportada."],
+ es:["Prueba de velocidad","Atención, la prueba despierta el disco en reposo. Leer 128 MiB puede ralentizar otros accesos.","Escribir también 128 MiB en un archivo temporal que se elimina automáticamente.","Cancelar","Iniciar prueba","En curso …","Lectura","Escritura","Cerrar","Escritura omitida. No hay volumen individual compatible con 1 152 MiB libres.","Error o acceso directo no compatible.","Disco sin identificar. Vuelve a abrir los detalles.","Ya hay una prueba en curso.","Escritura fallida o no compatible."]
+ };
+ let busy=false,target=null,t=copy.en;
+ function selected(){return !state.selectedRaid&&state.disks.find(d=>d.device===state.selectedDevice)}
+ function sync(){launch.hidden=!selected();launch.textContent=(copy[state.language]||copy.en)[0]}
  const observer=new MutationObserver(sync);
  observer.observe(overlay,{attributes:true,attributeFilter:["class","aria-hidden"]});
- observer.observe(title,{childList:true});
- observer.observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
- document.addEventListener("visibilitychange",sync);
- sync();
+ observer.observe(subtitle,{childList:true});
+ observer.observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});sync();
+ function dismiss(){if(!busy)modal.close()}
+ cancel.onclick=close.onclick=dismiss;
+ modal.addEventListener("cancel",e=>{if(busy)e.preventDefault()});
+ function finish(){
+   busy=false;cancel.disabled=close.disabled=false;start.hidden=true;q("label").hidden=true;cancel.textContent=t[8];cancel.focus();
+ }
+ launch.onclick=()=>{
+   const disk=selected();if(!disk||busy)return;
+   target={device:disk.device,sequence:disk.disk_sequence};
+   t=copy[state.language]||copy.en;
+   q("h3").textContent=t[0];close.setAttribute("aria-label",t[8]);
+   q("strong").textContent=[disk.path||disk.device,disk.model].filter(Boolean).join(" · ");
+   message.textContent=t[1];q("span").textContent=t[2];result.textContent="";
+   write.checked=false;write.disabled=start.disabled=start.hidden=q("label").hidden=false;
+   cancel.textContent=t[3];start.textContent=t[4];modal.showModal();cancel.focus();
+   if(!target.sequence){message.textContent=t[11];finish()}
+ };
+ start.onclick=async()=>{
+   if(busy||!modal.open||start.hidden)return;
+   const disk=selected();
+   if(!disk||disk.device!==target.device||disk.disk_sequence!==target.sequence){message.textContent=t[11];finish();return}
+   busy=true;write.disabled=start.disabled=cancel.disabled=close.disabled=true;
+   const includeWrite=write.checked;
+   message.textContent=t[5];
+   const rate=x=>x.toLocaleString(state.language,{minimumFractionDigits:2,maximumFractionDigits:2})+" MiB/s";
+   try{
+     const response=await fetch("/api/drive-speed-test",{method:"POST",headers:{"Content-Type":"application/json","X-Disk-Monitor-Test":"confirmed"},body:JSON.stringify({...target,confirmed:true,write:includeWrite})});
+     const data=await response.json();
+     if(!response.ok){message.textContent=t[data.detail==="busy"?12:data.detail==="changed"?11:10];return}
+     message.textContent="";
+     result.textContent=t[6]+" · "+rate(data.read);
+     if(includeWrite){
+       if(data.write==null)message.textContent=t[data.writeError?13:9];
+       else result.textContent+="\n"+t[7]+" · "+rate(data.write);
+     }
+   }catch{message.textContent=t[10]}finally{finish()}
+ };
 })();
 </script>
