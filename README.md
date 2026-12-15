@@ -6,12 +6,18 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 ## Current development versions
 
-- Backend: `0.22.44-beta.5`
-- Frontend: `0.32.106-beta.5`
+- Backend: `0.22.45-beta.1`
+- Frontend: `0.32.107-beta.1`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 
 The energy history displays estimated consumption and electricity costs in two compact, full-width rows below the unchanged period controls. Labels and values remain aligned across supported languages and currencies. The energy history shows estimated electricity costs for the selected period after a price per kWh and currency have been saved in Settings. The tariff is shared across browsers and persisted in `/app/cache/energy_tariff.json`. The current tariff applies retrospectively to the displayed energy; no historical tariff tracking or currency conversion is performed.
+
+## System analysis (beta.1)
+
+The pulse icon next to Settings opens a separate system analysis dashboard. It records host CPU, memory, swap, pressure, FFmpeg counts, disk I/O, available hardware power/temperature sensors and systemd service cgroup CPU/RAM every minute. History is local in `/app/cache/system_analysis.sqlite3`, retained for up to 90 days. No SMART commands or disk wakeup probes are used by the new collector. Existing disk monitoring remains unchanged. Statistics cover new samples only; no import of external cron logs.
+
+CPU package energy is derived from available RAPL counters and should be validated against other sensors. CPU core, SoC and GPU domains may overlap; never add them as total system power. RAM power is explicitly estimated using a manually adjustable constant profile, not occupied memory. Two detected CT16G4SFRA32A.8FF1 modules default to a provisional 2.4 W estimate; other modules require a manual profile. Hardware discovery and service data depend on host permissions and exposed sysfs/cgroup interfaces. Missing sensors are shown as unavailable. The dashboard reuses the saved electricity tariff and supports German and English (English fallback).
 
 ## Docker image
 
