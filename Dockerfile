@@ -10,6 +10,7 @@ RUN apk add --no-cache \
     smartmontools \
     hdparm \
     nvme-cli \
+    hwdata-pci \
     dmidecode
 
 COPY requirements.txt /app/requirements.txt

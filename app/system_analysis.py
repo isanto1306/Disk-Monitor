@@ -54,6 +54,103 @@ def kv(path):
     return values
 
 
+def cpu_info():
+    import platform
+    groups = {}
+    for block in (read(PROC / "cpuinfo") or "").split("\n\n"):
+        fields = {k.strip(): v.strip() for line in block.splitlines() if ":" in line
+                  for k, v in [line.split(":", 1)]}
+        if not fields.get("processor", "").isdigit():
+            continue
+        groups.setdefault(fields.get("physical id", ""), []).append(fields)
+    cpus = []
+    for socket, rows in groups.items():
+        first = rows[0]
+        base = SYS / "devices/system/cpu" / ("cpu" + first["processor"])
+        cores = {r.get("core id") for r in rows}
+        cpu = {"socket": socket, "part": first.get("model name") or first.get("Processor"),
+               "manufacturer": first.get("vendor_id") or first.get("CPU implementer"),
+               "architecture": platform.machine(), "threads": len(rows),
+               "cores": len(cores) if None not in cores else first.get("cpu cores"),
+               "family": first.get("cpu family"), "modelId": first.get("model"),
+               "stepping": first.get("stepping"), "microcode": first.get("microcode"),
+               "driver": read(base / "cpufreq/scaling_driver"),
+               "governor": read(base / "cpufreq/scaling_governor")}
+        flags = set(first.get("flags", "").split())
+        cpu["extensions"] = ", ".join(x.upper() for x in
+            ("aes", "avx", "avx2", "avx512f", "fma", "sha_ni", "svm", "vmx") if x in flags)
+        for key, file in (("minClock","cpuinfo_min_freq"), ("baseClock","base_frequency"),
+                          ("maxClock","cpuinfo_max_freq")):
+            value = number(base / "cpufreq" / file)
+            if value:
+                cpu[key] = f"{value / 1000:g} MHz"
+        for cache in sorted((base / "cache").glob("index*")):
+            level, kind, size = (read(cache / f) for f in ("level", "type", "size"))
+            if level and kind and size:
+                cpu["L" + level + {"Data":"d","Instruction":"i"}.get(kind,"")] = size
+        cpus.append(cpu)
+    return cpus
+
+
+def gpu_info(ids=Path("/usr/share/hwdata/pci.ids")):
+    devices = {}
+    for dev in sorted((SYS / "bus/pci/devices").glob("*")):
+        if (read(dev / "class") or "").startswith("0x03"):
+            devices[dev.name] = (dev, None)
+    for card in sorted((SYS / "class/drm").glob("card*")):
+        if not re.fullmatch(r"card\d+", card.name):
+            continue
+        dev = card / "device"
+        try:
+            address = dev.resolve(strict=True).name
+        except (OSError, RuntimeError):
+            continue
+        devices[address] = (dev, card.name)
+    gpus = []
+    for address, (dev, card) in devices.items():
+        vendor, device = [(read(dev / name) or "").removeprefix("0x") for name in ("vendor","device")]
+        props = dict(line.split("=", 1) for line in (read(dev / "uevent") or "").splitlines() if "=" in line)
+        gpu = {"address": address, "drm": card, "driver": props.get("DRIVER"),
+               "pci": vendor + ":" + device if vendor and device else None,
+               "manufacturer": {"1002":"AMD","8086":"Intel","10de":"NVIDIA"}.get(vendor),
+               "revision": read(dev / "revision"), "part": read(dev / "product_name"),
+               "vbios": read(dev / "vbios_version"), "subsystem": props.get("PCI_SUBSYS_ID")}
+        if read(dev / "power/runtime_status") != "suspended":
+            size = number(dev / "mem_info_vram_total")
+            if size:
+                gpu["vram"] = f"{size / 1048576:g} MiB"
+            for key, file in (("link","max_link_speed"), ("lanes","max_link_width")):
+                value = read(dev / file)
+                if value and "unknown" not in value.lower() and value != "0":
+                    gpu[key] = value
+        gpus.append(gpu)
+    # Resolve PCI names offline, once on startup, without scanning device registers.
+    if gpus:
+        wanted = {g["pci"]: g for g in gpus if g["pci"]}
+        try:
+            with ids.open(errors="replace") as db:
+                vendor = ""
+                for line in db:
+                    if line.startswith(("#","\n","\t\t")):
+                        continue
+                    if not line.startswith("\t"):
+                        vendor, _, manufacturer = line.strip().partition("  ")
+                    elif vendor:
+                        code, _, model = line.strip().partition("  ")
+                        key = vendor + ":" + code
+                        if key in wanted:
+                            for g in gpus:
+                                if g["pci"] == key:
+                                    g["manufacturer"] = g["manufacturer"] or manufacturer.strip()
+                                    g["part"] = g["part"] or model.strip()
+                            wanted.pop(key)
+                            if not wanted:
+                                break
+        except OSError:
+            pass
+    return gpus
+
+
 def get_hardware():
     cpu = next((x.split(":", 1)[1].strip() for x in
                 (read(PROC / "cpuinfo") or "").splitlines()
@@ -73,7 +170,13 @@ def get_hardware():
     except (OSError, subprocess.SubprocessError):
         pass
     board = [read(SYS / "class/dmi/id" / k) for k in ("board_vendor", "board_name")]
-    return {"cpu": cpu, "modules": modules, "board": " ".join(filter(None, board))}
+    info = {"cpu": cpu, "modules": modules, "board": " ".join(filter(None, board))}
+    for key, discover in (("cpus",cpu_info), ("gpus",gpu_info)):
+        try:
+            info[key] = discover()
+        except (OSError, RuntimeError, ValueError):
+            LOGGER.warning("Hardware information unavailable: %s", key)
+    return info
 
 
 def profile():
@@ -458,6 +561,9 @@ def install(app, require_auth):
             step = max(1, math.ceil(total_rows/180))
             for (payload,) in db.execute("SELECT payload FROM samples WHERE ts >= ? ORDER BY ts",(cutoff,)):
                 row = json.loads(payload)
+                # Pre-source RAM readings cannot be attributed reliably.
+                if row.get("ram_source") in (None, "legacy"):
+                    row["ram_w"] = row["ram_wh"] = None
                 latest = row
                 if start is None:
                     start = row["ts"]
@@ -465,7 +571,7 @@ def install(app, require_auth):
                 coverage += row.get("dt",0)
                 accumulate(stats,row,METRICS)
                 if row.get("ram_wh") is not None:
-                    source = row.get("ram_source", "legacy")
+                    source = row["ram_source"]
                     ram_sources[source] = ram_sources.get(source, 0) + row["ram_wh"]
                 for k in totals:
                     if row.get(k) is not None:

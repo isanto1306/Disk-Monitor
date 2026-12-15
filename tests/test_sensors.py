@@ -19,6 +19,22 @@ def test_sensors():
                     (d/k).write_text(str(v))
                 return d
             write('.', stat='cpu 10 0 0 10 0 0 0 0', meminfo='MemTotal: 8000000 kB\nMemAvailable: 6000000 kB')
+            cpu = "processor: {}\nphysical id: 0\ncore id: {}\nmodel name: Test CPU\n"
+            write(".", cpuinfo="\n".join(cpu.format(i,i//2) for i in range(4)))
+            write("devices/system/cpu/cpu0/cpufreq",cpuinfo_max_freq=4400000)
+            details = sa.cpu_info()[0]
+            assert (details["cores"],details["threads"],details["maxClock"]) == (2,4,"4400 MHz")
+            gpu = write("bus/pci/devices/0000:01:00.0", vendor="0x1002",device="0x1234",
+                        uevent="DRIVER=amdgpu",mem_info_vram_total=536870912, **{"class":"0x030000"})
+            drm = write("class/drm/card0")
+            (drm/"device").symlink_to(gpu)
+            ids = root/"pci.ids"
+            ids.write_text("1002  AMD\n\t1234  Test GPU\n")
+            cards = sa.gpu_info(ids)
+            assert len(cards)==1 and cards[0]["part"]=="Test GPU" and cards[0]["vram"]=="512 MiB"
+            assert cards[0]["driver"]=="amdgpu"
+            write(gpu/"power",runtime_status="suspended")
+            assert "vram" not in sa.gpu_info(ids)[0]
             with patch.object(sa.subprocess, 'run') as run:
                 run.return_value.stdout = '\nMemory Device\n Size: 16 GB\n Type: DDR5\n Total Width: 72 bits\n Data Width: 64 bits\n Type Detail: Registered (Buffered)\n'
                 sa.HARDWARE.update(sa.get_hardware())
@@ -66,8 +82,8 @@ def test_sensors():
                     if source: row['ram_source']=source
                     db.execute('INSERT INTO samples VALUES (?,?)',(row['ts'],json.dumps(row)))
             result=history(None)
-            assert result['ram_sources']==dict(legacy=1,manual=1,rapl=1,hwmon=1)
-            assert result['totals']['ram_wh']==4
+            assert result['ram_sources']==dict(manual=1,rapl=1,hwmon=1)
+            assert result['totals']['ram_wh']==3
 
 
 if __name__=='__main__':
