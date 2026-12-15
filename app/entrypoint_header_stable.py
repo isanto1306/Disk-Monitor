@@ -414,10 +414,11 @@ if _original_disks_route is not None:
 # the page. Skip that extra padding only when the body-width compensation is
 # already active. The scroll lock itself and all panel behavior stay unchanged.
 if entrypoint._index_html is not None:
-    entrypoint._index_html = entrypoint._index_html.replace(
-        '"v0.32.86"',
-        '"v0.32.107-beta.1"',
-        1,
+    # Update both the initial HTML label and the JavaScript version.
+    entrypoint._index_html = (
+        entrypoint._index_html
+        .replace("v0.32.86", "v0.32.107-beta.1")
+        .replace("v0.32.106-beta.5", "v0.32.107-beta.1")
     )
 
     beta13_layout_patch = r"""
