@@ -505,7 +505,22 @@ class RamProfile(BaseModel):
     watts: float | None = Field(default=None, ge=0, le=200, allow_inf_nan=False)
 
 
+def drive_counters(device):
+    # diskstats always counts 512-byte sectors, including on 4Kn disks.
+    for line in (read(PROC / "diskstats") or "").splitlines():
+        fields = line.split()
+        if len(fields) >= 14 and fields[2] == device and fields[5].isdigit() and fields[9].isdigit():
+            return {"device":device, "id":fields[0]+":"+fields[1], "time":time.monotonic(),
+                    "read":int(fields[5]), "write":int(fields[9])}
+    return None
+
+
 def install(app, require_auth):
+    @app.get("/api/disk-rates")
+    def disk_rates(request: Request, device: str):
+        require_auth(request)
+        return drive_counters(device)
+
     @app.get("/api/system-analysis/board")
     def board_details(request: Request):
         require_auth(request)

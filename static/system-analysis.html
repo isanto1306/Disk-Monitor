@@ -702,3 +702,85 @@ new MutationObserver(()=>{labels();if(dialog.open&&data)render()}).observe(docum
 labels();
 })();
 </script>
+
+<style>
+#dmDriveRates{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:9px;color:#aab8c8;font-size:12px}
+#dmDriveRates[hidden]{display:none}
+#dmDriveRates>span{display:inline-flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+#dmDriveRates strong{font-size:14px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums;color:#65d5aa}
+#dmDriveRates>span+span strong{color:#86bcff}
+</style>
+<script id="disk-live-rates">
+(()=>{
+ "use strict";
+ const overlay=document.getElementById("diskDetailsOverlay");
+ const title=document.getElementById("diskDetailsSubtitle");
+ if(!overlay||!title)return;
+ const box=document.createElement("div");
+ box.id="dmDriveRates";box.hidden=true;
+ title.after(box);
+ const fields=[0,1].map(()=>{
+   const row=document.createElement("span"),label=document.createElement("span"),value=document.createElement("strong");
+   row.append(label,value);box.append(row);return {label,value};
+ });
+ const words={de:["Lesen","Schreiben"],en:["Read","Write"],fr:["Lecture","Écriture"],pt:["Leitura","Escrita"],es:["Lectura","Escritura"]};
+ let active="",timer,controller,previous=null,values=null;
+ function current(){
+   if(document.hidden||!overlay.classList.contains("visible")||!state.selectedDevice||state.selectedRaid)return "";
+   const disk=state.disks.find(d=>d.device===state.selectedDevice);
+   return disk?String(disk.device).replace(/^\/dev\//,""):"";
+ }
+ function format(rate,locale){
+   if(!Number.isFinite(rate)||rate<0)return "—";
+   const n=rate===0?2:rate<1024?0:rate<1048576?1:rate<1073741824?2:3;
+   const digits=n?2:0;
+   return (rate/1024**n).toLocaleString(locale,{minimumFractionDigits:digits,maximumFractionDigits:digits})+" "+["B/s","KiB/s","MiB/s","GiB/s"][n];
+ }
+ function paint(){
+   const lang=state.language||"en";
+   fields.forEach(({label,value},i)=>{
+     label.textContent=(words[lang]||words.en)[i];
+     value.textContent=format(values?.[i],lang);
+   });
+ }
+ function rates(a,b){
+   if(!a||!b||a.device!==b.device||a.id!==b.id)return null;
+   const dt=b.time-a.time;
+   if(!(dt>0&&dt<10)||b.read<a.read||b.write<a.write)return null;
+   return [(b.read-a.read)*512/dt,(b.write-a.write)*512/dt];
+ }
+ async function poll(){
+   const device=active,request=new AbortController();
+   controller=request;
+   const timeout=setTimeout(()=>request.abort(),5000);
+   try{
+     const response=await fetch("/api/disk-rates?device="+encodeURIComponent(device),{cache:"no-store",signal:request.signal});
+     if(!response.ok)throw Error();
+     const sample=await response.json();
+     if(controller!==request||current()!==device)return;
+     values=rates(previous,sample);previous=sample;
+   }catch{
+     if(controller!==request)return;
+     previous=values=null;
+   }finally{
+     clearTimeout(timeout);
+     if(controller===request&&current()===device){
+       paint();timer=setTimeout(poll,2000);
+     }
+   }
+ }
+ function sync(){
+   const next=current();
+   if(active===next){if(active)paint();return}
+   clearTimeout(timer);controller?.abort();controller=null;
+   active=next;previous=values=null;box.hidden=!active;
+   if(active){paint();poll()}
+ }
+ const observer=new MutationObserver(sync);
+ observer.observe(overlay,{attributes:true,attributeFilter:["class","aria-hidden"]});
+ observer.observe(title,{childList:true});
+ observer.observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+ document.addEventListener("visibilitychange",sync);
+ sync();
+})();
+</script>
