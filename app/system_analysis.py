@@ -345,32 +345,65 @@ def install(app, require_auth):
         if period not in RANGES:
             raise HTTPException(400, "Invalid period")
         cutoff = time.time() - RANGES[period]
+        # Stream records to keep RAM bounded even for a 90-day history.
+        points, batch = [], []
+        totals = {"package_wh": None, "ram_wh": None}
+        stats, svc = {}, {name: {} for name in SERVICES}
+        latest = start = None
+        coverage = 0.0
+        count = 0
+
+        def accumulate(target, row, keys):
+            for key in keys:
+                v = row.get(key)
+                if not isinstance(v, (int,float)):
+                    continue
+                a = target.setdefault(key, {"sum":0.0,"min":v,"max":v,"count":0})
+                a["sum"] += v
+                a["min"] = min(a["min"],v)
+                a["max"] = max(a["max"],v)
+                a["count"] += 1
+
+        def finish(target):
+            return {k: {"avg":v["sum"]/v["count"],"min":v["min"],
+                        "max":v["max"],"count":v["count"]} for k,v in target.items()}
+
+        def flush():
+            if batch:
+                agg = summary(batch, METRICS)
+                points.append({"ts":batch[-1]["ts"], **{k:v["avg"] for k,v in agg.items()}})
+                batch.clear()
+
         with connect() as db:
-            rows = [json.loads(p[0]) for p in db.execute(
-                "SELECT payload FROM samples WHERE ts >= ? ORDER BY ts", (cutoff,))]
-        # Bound chart payload to ~180 points without dropping peaks from statistics.
-        step = max(1, math.ceil(len(rows)/180))
-        points = []
-        for i in range(0,len(rows),step):
-            batch = rows[i:i+step]
-            agg = summary(batch, METRICS)
-            points.append({"ts":batch[-1]["ts"], **{k:v["avg"] for k,v in agg.items()}})
-        totals = {}
-        for k in ("package_wh","ram_wh"):
-            vals = [r[k] for r in rows if r.get(k) is not None]
-            totals[k] = sum(vals) if vals else None
-        svc = {}
-        for name in SERVICES:
-            values = [r["services"][name] for r in rows if name in r.get("services",{})]
-            svc[name] = summary(values, ("cpu","ram","anon","file","swap"))
+            total_rows = db.execute("SELECT COUNT(*) FROM samples WHERE ts >= ?", (cutoff,)).fetchone()[0]
+            step = max(1, math.ceil(total_rows/180))
+            for (payload,) in db.execute("SELECT payload FROM samples WHERE ts >= ? ORDER BY ts",(cutoff,)):
+                row = json.loads(payload)
+                latest = row
+                if start is None:
+                    start = row["ts"]
+                count += 1
+                coverage += row.get("dt",0)
+                accumulate(stats,row,METRICS)
+                for k in totals:
+                    if row.get(k) is not None:
+                        totals[k] = (totals[k] or 0) + row[k]
+                for name, value in row.get("services",{}).items():
+                    if name in svc:
+                        accumulate(svc[name],value,("cpu","ram","anon","file","swap"))
+                # Only small numeric chart records need buffering.
+                batch.append({"ts":row["ts"], **{k:row.get(k) for k in METRICS}})
+                if len(batch) >= step:
+                    flush()
+            flush()
         try:
             tariff = json.loads((CACHE/"energy_tariff.json").read_text())
         except (OSError,ValueError):
             tariff = {}
-        return {"hardware":HARDWARE,"profile":profile(),"latest":rows[-1] if rows else None,
-                "count":len(rows),"start":rows[0]["ts"] if rows else None,"summary":summary(rows,METRICS),
-                "history":points,"totals":totals,"services":svc,"tariff":tariff,
-                "coverage_seconds":sum(r.get("dt",0) for r in rows)}
+        return {"hardware":HARDWARE,"profile":profile(),"latest":latest,
+                "count":count,"start":start,"summary":finish(stats),
+                "history":points,"totals":totals,"services":{k:finish(v) for k,v in svc.items()},
+                "tariff":tariff,"coverage_seconds":coverage}
 
     @app.put("/api/system-analysis/ram-profile")
     def save_profile(payload: RamProfile, request: Request):
