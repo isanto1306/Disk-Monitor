@@ -1,0 +1,865 @@
+<style id="disk-monitor-system-analysis">
+#saDialog{width:min(1120px,96vw);height:92vh;height:92dvh;max-height:96vh;overflow:hidden;box-sizing:border-box;border:1px solid rgba(91,156,255,.52);border-radius:14px;padding:0;background:#17222c;color:#d7e0e8;box-shadow:0 24px 70px rgba(0,0,0,.62);font:14px system-ui,sans-serif}
+#saDialog[open]{display:flex;flex-direction:column}
+#saDialog .sa-fixed{flex:none;padding:16px 20px;background:#1d2a36;border-bottom:1px solid rgba(91,156,255,.52);overflow-wrap:anywhere}
+#saDialog .sa-toolbar{margin:12px 0 0}
+#saStatus{flex:1;text-align:center;min-width:0}
+#saScroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 20px 20px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#658bb6 #13202c}
+#saScroll::-webkit-scrollbar{width:5px}
+#saScroll::-webkit-scrollbar-thumb{background:#658bb6;border-radius:6px}
+#saScroll::-webkit-scrollbar-track{background:#13202c}
+#saScroll:focus-visible{outline:1px solid #73adf3;outline-offset:-2px}
+.sa-modules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,395px),1fr));gap:12px}
+.sa-module{min-width:0;margin:0;padding:6px 12px;border:1px solid #354c62;border-radius:9px;background:#17222c}
+.sa-module>div{display:grid;grid-template-columns:minmax(0,34%) minmax(0,1fr);gap:10px;padding:7px 0;line-height:1.4;overflow-wrap:anywhere;white-space:normal}
+.sa-module>div+div{border-top:1px solid #2b3d4c}
+.sa-module dt{color:#aab8c8}
+.sa-module dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.sa-module>div:first-child dd{color:#a9d5ff;font-weight:600}
+@media(max-width:550px){
+ #saDialog .sa-fixed,#saScroll{padding:10px}
+ #saDialog .sa-toolbar{gap:6px}
+ #saStatus{order:3;flex:0 0 100%}
+ .sa-module{padding:4px 8px;font-size:13px}
+}
+@media(max-height:460px){
+ #saDialog .sa-fixed{padding:4px 10px}
+ #saDialog .sa-toolbar{margin-top:4px}
+ #saDialog .sa-head h2{font-size:16px}
+}
+html:has(#saDialog[open]),body:has(#saDialog[open]){overflow:hidden!important;overscroll-behavior:none}
+body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
+#saDialog{overscroll-behavior:contain}
+#saDialog,#saDialog .sa-tablewrap{scrollbar-width:none}
+#saDialog::-webkit-scrollbar,#saDialog .sa-tablewrap::-webkit-scrollbar{display:none}
+#saDialog::backdrop{background:rgba(3,8,13,.76)}
+#saDialog *{box-sizing:border-box}
+#saDialog button,#saDialog select,#saDialog input{font:inherit;border:1px solid #586474;border-radius:7px;background:#0d151d;color:inherit;padding:8px 10px}
+#saDialog button{cursor:pointer}
+#saDialog button:disabled{opacity:.5;cursor:default}
+#saDialog h2,#saDialog h3{margin:0 0 12px}
+#saDialog h3{font-size:15px}
+.sa-head,.sa-toolbar,.sa-line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.sa-toolbar{margin:14px 0}
+.sa-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.sa-tile,.sa-panel{background:rgba(16,28,39,.62);border:1px solid #354c62;border-radius:10px;padding:13px;min-width:0}
+.sa-panel{margin-top:12px}
+.sa-label,.sa-detail{color:#aab8c8;font-size:12px}
+.sa-value{font-size:26px;font-weight:650;margin:6px 0;font-variant-numeric:tabular-nums}
+.sa-bar{height:8px;border-radius:5px;background:#394452;overflow:hidden;margin:8px 0}
+.sa-fill{height:100%;background:#48bc87;border-radius:5px}
+.sa-warn{color:#f5bb64!important}.sa-bad{color:#ff8989!important}
+.sa-fill.sa-warn{background:#d59a45}.sa-fill.sa-bad{background:#d95c66}
+.sa-tablewrap{overflow:auto}
+#saDialog table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
+#saDialog th,#saDialog td{padding:9px 8px;text-align:right;border-bottom:1px solid #3c4653}
+#saDialog th:first-child,#saDialog td:first-child{text-align:left}
+#saDialog th{font-weight:500;color:#aab8c8}
+#saDialog svg{display:block;width:100%;height:auto;max-height:220px}
+.sa-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px}
+.sa-note{font-size:12px;color:#aab8c8;line-height:1.55;margin:10px 0}
+#saProfileForm{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+#saWatts{width:100px}
+@media(max-width:550px){.sa-grid{grid-template-columns:1fr 1fr}.sa-tile{padding:9px}.sa-value{font-size:21px}}
+#saButton,#saButton:hover,#saButton:active,#saButton:focus-visible{border:0!important;background:transparent!important;box-shadow:none!important;border-radius:0;padding:0}
+#saButton{display:inline-flex;align-items:center;justify-content:center;height:40px;color:#c8d2dc;transition:color .14s ease}
+#saButton svg{display:block}
+#saButton:hover,#saButton:focus-visible{color:#7fb2ff}
+#saButton:focus-visible{outline:2px solid #73adf3;outline-offset:2px}
+.sa-head h2{margin:0!important}
+#saClose{margin-left:auto}
+#saDialog [hidden]{display:none!important}
+.sa-tile-head{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:-4px -4px 0 0}
+#saDialog button.sa-info{flex:0 0 24px;width:24px;height:24px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:#9eb5c9;font:600 13px/1 system-ui;position:relative}
+#saDialog button.sa-info::after{content:"";position:absolute;inset:3px;border:1.3px solid currentColor;border-radius:50%}
+#saDialog button.sa-info:is(:hover,:focus-visible,[aria-expanded=true]){color:#a9d5ff;background:#23415b}
+#saDialog button.sa-info:focus-visible{outline:2px solid #73adf3}
+#saHelp{width:min(440px,92vw);max-height:85dvh;box-sizing:border-box;padding:0;border:1px solid #496b8e;border-radius:14px;background:#17222c;color:#e8edf2;box-shadow:0 20px 60px #0009;font:14px system-ui,sans-serif;overscroll-behavior:contain;scrollbar-width:thin}
+#saHelp::backdrop{background:rgba(3,8,13,.58)}
+#saHelp .sa-head{padding:12px 16px;background:#1d2a36;border-bottom:1px solid #354c62;flex-wrap:nowrap}
+#saHelpTitle{margin:0;font:600 16px system-ui,sans-serif;overflow-wrap:anywhere}
+#saHelpText{margin:0;padding:18px;line-height:1.6;overflow-wrap:anywhere}
+#saHelp .disk-details-close{flex:none;cursor:pointer;background:transparent;border:0;color:#aab8c8;font-size:18px}
+#saHelp .disk-details-close:hover{color:#a9d5ff}
+.sa-tile-head .sa-label{overflow-wrap:anywhere}
+#saBoard{width:min(760px,94vw);max-height:86vh;max-height:86dvh;overflow:hidden;padding:0;border:1px solid #496b8e;border-radius:14px;background:#17222c;color:#e8edf2;box-shadow:0 20px 60px #0009;font:14px system-ui,sans-serif}
+#saBoard[open]{display:flex;flex-direction:column}
+#saBoard::backdrop{background:rgba(3,8,13,.62)}
+#saBoard .sa-head{padding:12px 16px;background:#1d2a36;border-bottom:1px solid #354c62}
+#saBoard .sa-head h3,#saDialog .sa-board-label{margin:0}
+#saDialog .sa-board-label{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+#saBoard .disk-details-close{border:0;background:transparent}
+.sa-board-body{padding:0 16px 16px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#658bb6 #13202c}
+.sa-state{display:inline-block;margin-left:8px;font-size:12px;color:#bcc8d4}
+.sa-state::before{content:"●";margin-right:5px}
+.sa-state-up,.sa-state-used{color:#69d4a9}
+.sa-state-slow{color:#ffc26d}
+.sa-state-unknown{color:#98aabe}
+#saDialog .sa-choices{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
+#saDialog .sa-choices button,#saDialog #saRefresh,#saDialog #saSave,#saDialog #saWatts{
+ border:1px solid rgba(91,156,255,.34);background:rgba(91,156,255,.07);color:#9fb3c5;
+ border-radius:7px;padding:8px 11px;font-size:12px;font-weight:700;min-height:32px;line-height:14px
+}
+#saDialog .sa-choices button[aria-pressed=true],#saDialog :is(.sa-choices button,#saRefresh,#saSave):is(:hover,:active):enabled,#saDialog #saWatts:focus{
+ background:rgba(91,156,255,.20);border-color:rgba(91,156,255,.60);color:#d2e1ff
+}
+#saDialog :is(.sa-choices button,#saRefresh,#saSave,#saWatts):focus-visible{outline:2px solid #73adf3;outline-offset:2px}
+#saDialog .sa-choices button:disabled{opacity:1;cursor:wait}
+#saDialog #saSave{margin-left:auto}
+#saProfileLabel{font-size:12px;color:#aab8c8}
+@media(max-width:820px){
+ #saStatus{order:3;flex:0 0 100%}
+ #saDialog #saRefresh{margin-left:auto}
+}
+@media(max-width:560px){
+ #saDialog #saPeriod{flex:1 0 100%;gap:4px}
+ #saDialog #saPeriod button{padding:7px 3px;flex:1;white-space:nowrap}
+ #saDialog #saMode{gap:5px}
+ #saDialog #saMode button{padding:7px 6px}
+ #saStatus{order:0;flex:1;text-align:left}
+}
+@media(max-height:460px){#saDialog .sa-toolbar{gap:4px}#saDialog #saPeriod button{min-height:28px;padding:5px}}
+</style>
+<script id="disk-monitor-system-analysis-script">
+(() => {
+"use strict";
+const header=document.querySelector(".header-right");
+if(!header || document.getElementById("saButton"))return;
+const button=document.createElement("button");
+button.id="saButton";button.type="button";button.className="icon-button";
+button.setAttribute("aria-haspopup","dialog");
+button.innerHTML='<svg viewBox="0 1 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>';
+header.insertBefore(button,document.getElementById("settingsButton"));
+const dialog=document.createElement("dialog");dialog.id="saDialog";
+dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-toolbar"><div id="saPeriod" class="sa-choices" role="group"></div><span id="saStatus" role="status" class="sa-detail"></span><button id="saRefresh" type="button"></button></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><div id="saMode" class="sa-choices" role="group"></div><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
+document.body.append(dialog);
+const $=id=>document.getElementById(id);
+const lang=()=> (document.documentElement.lang||"en").toLowerCase().split("-")[0];
+const locale=()=>({de:"de-DE",en:"en-GB",fr:"fr-FR",pt:"pt-PT",es:"es-ES"}[lang()]||"en-GB");
+const translations={
+  "fr": {
+    "System analysis": "Analyse système",
+    "Refresh": "Actualiser",
+    "Close": "Fermer",
+    "RAM energy profile": "Profil énergétique de la RAM",
+    "Estimated total power (W)": "Puissance totale estimée (W)",
+    "Save": "Enregistrer",
+    "No direct RAM energy measurement. Fixed, editable model value for all modules; independent of occupied GiB. Leave blank to disable. Changes apply only to new samples.": "Pas de mesure directe de l’énergie de la RAM. Valeur fixe et modifiable pour tous les modules, indépendante des GiB occupés. Laisser vide pour désactiver l’estimation. Les modifications ne concernent que les nouvelles mesures.",
+    "Not enough samples yet.": "Pas encore assez de mesures.",
+    "Collecting samples. The first CPU average appears after about a minute.": "Collecte des mesures. La première moyenne CPU apparaît après environ une minute.",
+    "samples": "mesures",
+    "Stale": "Périmé",
+    "Avg ": "Moy. ",
+    "CPU usage": "Utilisation du CPU",
+    "RAM usage": "Utilisation de la RAM",
+    "CPU package": "Package CPU",
+    "RAPL sensor · unvalidated": "Capteur RAPL · non validé",
+    "RAM power": "Puissance RAM",
+    "Estimated consumption": "Consommation estimée",
+    "I/O wait": "Attente E/S",
+    "total": "au total",
+    "I/O pressure (full)": "Pression E/S (full)",
+    "processes": "processus",
+    "Threads: ": "Threads : ",
+    "Automatic system assessment": "Évaluation automatique du système",
+    "CPU": "CPU",
+    "RAM": "RAM",
+    "I/O pressure": "Pression E/S",
+    "Memory pressure": "Pression mémoire",
+    "FFmpeg processes": "Processus FFmpeg",
+    "Unavailable": "Indisponible",
+    "Critical peak": "Pic critique",
+    "Elevated peak": "Pic élevé",
+    "Normal": "Normal",
+    "Thresholds are diagnostic hints for the selected period, not proof of failure. FFmpeg is counted system-wide.": "Les seuils sont des indications de diagnostic pour la période choisie, pas une preuve de panne. FFmpeg est compté à l’échelle du système.",
+    "Resource history (%)": "Historique des ressources (%)",
+    "Power (W)": "Puissance (W)",
+    "CPU package (RAPL)": "Package CPU (RAPL)",
+    "RAM (estimated)": "RAM (estimée)",
+    "Energy in selected period": "Énergie sur la période choisie",
+    "Component": "Composant",
+    "Cost": "Coût",
+    "CPU package (RAPL, unvalidated)": "Package CPU (RAPL, non validé)",
+    "Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.": "Uniquement les intervalles mesurés, sans extrapolation. Il ne s’agit pas de la consommation totale du NAS ; les domaines des capteurs peuvent se chevaucher. RAPL et Zenpower peuvent différer.",
+    "System services": "Services système",
+    "Service": "Service",
+    "Missing values: host cgroup unavailable. RAM can include file cache.": "Valeurs manquantes : cgroup hôte indisponible. La RAM peut inclure le cache de fichiers.",
+    "FFmpeg ownership (current)": "Attribution FFmpeg (actuelle)",
+    "Group": "Groupe",
+    "Processes": "Processus",
+    "Disk I/O (current)": "E/S des disques (actuelles)",
+    "Disk": "Disque",
+    "Read MiB/s": "Lecture MiB/s",
+    "Write MiB/s": "Écriture MiB/s",
+    "Busy %": "Actif %",
+    "Queue": "File d’attente",
+    "Kernel counters, no SMART requests. Do not add RAID and member drives.": "Compteurs du noyau, sans requêtes SMART. Ne pas additionner le RAID et ses disques membres.",
+    "Hardware sensors (snapshot)": "Capteurs matériels (instantané)",
+    "Sensor": "Capteur",
+    "Value": "Valeur",
+    "Telemetry unavailable: ": "Mesures indisponibles : ",
+    "Please refresh": "Veuillez actualiser",
+    "Save failed: ": "Échec de l’enregistrement : ",
+    "Period": "Période",
+    "Await ms": "Attente ms",
+    "Max ": "Max "
+  },
+  "pt": {
+    "System analysis": "Análise do sistema",
+    "Refresh": "Atualizar",
+    "Close": "Fechar",
+    "RAM energy profile": "Perfil energético da RAM",
+    "Estimated total power (W)": "Potência total estimada (W)",
+    "Save": "Guardar",
+    "No direct RAM energy measurement. Fixed, editable model value for all modules; independent of occupied GiB. Leave blank to disable. Changes apply only to new samples.": "Sem medição direta da energia da RAM. Valor fixo e editável para todos os módulos, independente dos GiB ocupados. Deixe em branco para desativar a estimativa. As alterações aplicam-se apenas a novas medições.",
+    "Not enough samples yet.": "Ainda não existem medições suficientes.",
+    "Collecting samples. The first CPU average appears after about a minute.": "A recolher medições. A primeira média do CPU surge após cerca de um minuto.",
+    "samples": "medições",
+    "Stale": "Desatualizado",
+    "Avg ": "Média ",
+    "CPU usage": "Utilização do CPU",
+    "RAM usage": "Utilização da RAM",
+    "CPU package": "Package do CPU",
+    "RAPL sensor · unvalidated": "Sensor RAPL · não validado",
+    "RAM power": "Potência da RAM",
+    "Estimated consumption": "Consumo estimado",
+    "I/O wait": "Espera de E/S",
+    "total": "total",
+    "I/O pressure (full)": "Pressão de E/S (full)",
+    "processes": "processos",
+    "Threads: ": "Threads: ",
+    "Automatic system assessment": "Avaliação automática do sistema",
+    "CPU": "CPU",
+    "RAM": "RAM",
+    "I/O pressure": "Pressão de E/S",
+    "Memory pressure": "Pressão de memória",
+    "FFmpeg processes": "Processos FFmpeg",
+    "Unavailable": "Indisponível",
+    "Critical peak": "Pico crítico",
+    "Elevated peak": "Pico elevado",
+    "Normal": "Normal",
+    "Thresholds are diagnostic hints for the selected period, not proof of failure. FFmpeg is counted system-wide.": "Os limites são indicações de diagnóstico para o período selecionado, não prova de avaria. O FFmpeg é contabilizado em todo o sistema.",
+    "Resource history (%)": "Histórico de recursos (%)",
+    "Power (W)": "Potência (W)",
+    "CPU package (RAPL)": "Package do CPU (RAPL)",
+    "RAM (estimated)": "RAM (estimada)",
+    "Energy in selected period": "Energia no período selecionado",
+    "Component": "Componente",
+    "Cost": "Custo",
+    "CPU package (RAPL, unvalidated)": "Package do CPU (RAPL, não validado)",
+    "Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.": "Apenas intervalos medidos, sem extrapolação. Não representa o consumo total do NAS; os domínios dos sensores podem sobrepor-se. RAPL e Zenpower podem divergir.",
+    "System services": "Serviços do sistema",
+    "Service": "Serviço",
+    "Missing values: host cgroup unavailable. RAM can include file cache.": "Valores em falta: cgroup do anfitrião indisponível. A RAM pode incluir a cache de ficheiros.",
+    "FFmpeg ownership (current)": "Atribuição do FFmpeg (atual)",
+    "Group": "Grupo",
+    "Processes": "Processos",
+    "Disk I/O (current)": "E/S dos discos (atual)",
+    "Disk": "Disco",
+    "Read MiB/s": "Leitura MiB/s",
+    "Write MiB/s": "Escrita MiB/s",
+    "Busy %": "Ativo %",
+    "Queue": "Fila de espera",
+    "Kernel counters, no SMART requests. Do not add RAID and member drives.": "Contadores do kernel, sem consultas SMART. Não somar o RAID e os respetivos discos membros.",
+    "Hardware sensors (snapshot)": "Sensores de hardware (instantâneo)",
+    "Sensor": "Sensor",
+    "Value": "Valor",
+    "Telemetry unavailable: ": "Medições indisponíveis: ",
+    "Please refresh": "Por favor, atualize",
+    "Save failed: ": "Falha ao guardar: ",
+    "Period": "Período",
+    "Await ms": "Espera ms",
+    "Max ": "Máx. "
+  },
+  "es": {
+    "System analysis": "Análisis del sistema",
+    "Refresh": "Actualizar",
+    "Close": "Cerrar",
+    "RAM energy profile": "Perfil energético de la RAM",
+    "Estimated total power (W)": "Potencia total estimada (W)",
+    "Save": "Guardar",
+    "No direct RAM energy measurement. Fixed, editable model value for all modules; independent of occupied GiB. Leave blank to disable. Changes apply only to new samples.": "Sin medición directa de la energía de la RAM. Valor fijo y editable para todos los módulos, independiente de los GiB ocupados. Déjelo vacío para desactivar la estimación. Los cambios solo se aplican a nuevas mediciones.",
+    "Not enough samples yet.": "Todavía no hay suficientes mediciones.",
+    "Collecting samples. The first CPU average appears after about a minute.": "Recopilando mediciones. La primera media de CPU aparece tras aproximadamente un minuto.",
+    "samples": "mediciones",
+    "Stale": "Desactualizado",
+    "Avg ": "Media ",
+    "CPU usage": "Uso de CPU",
+    "RAM usage": "Uso de RAM",
+    "CPU package": "Paquete de CPU",
+    "RAPL sensor · unvalidated": "Sensor RAPL · sin validar",
+    "RAM power": "Potencia de RAM",
+    "Estimated consumption": "Consumo estimado",
+    "I/O wait": "Espera de E/S",
+    "total": "total",
+    "I/O pressure (full)": "Presión de E/S (full)",
+    "processes": "procesos",
+    "Threads: ": "Hilos: ",
+    "Automatic system assessment": "Evaluación automática del sistema",
+    "CPU": "CPU",
+    "RAM": "RAM",
+    "I/O pressure": "Presión de E/S",
+    "Memory pressure": "Presión de memoria",
+    "FFmpeg processes": "Procesos FFmpeg",
+    "Unavailable": "No disponible",
+    "Critical peak": "Pico crítico",
+    "Elevated peak": "Pico elevado",
+    "Normal": "Normal",
+    "Thresholds are diagnostic hints for the selected period, not proof of failure. FFmpeg is counted system-wide.": "Los umbrales son indicaciones de diagnóstico para el período seleccionado, no una prueba de avería. FFmpeg se contabiliza en todo el sistema.",
+    "Resource history (%)": "Historial de recursos (%)",
+    "Power (W)": "Potencia (W)",
+    "CPU package (RAPL)": "Paquete de CPU (RAPL)",
+    "RAM (estimated)": "RAM (estimada)",
+    "Energy in selected period": "Energía en el período seleccionado",
+    "Component": "Componente",
+    "Cost": "Coste",
+    "CPU package (RAPL, unvalidated)": "Paquete de CPU (RAPL, sin validar)",
+    "Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.": "Solo intervalos medidos, sin extrapolación. No representa el consumo total del NAS; los dominios de los sensores pueden solaparse. RAPL y Zenpower pueden diferir.",
+    "System services": "Servicios del sistema",
+    "Service": "Servicio",
+    "Missing values: host cgroup unavailable. RAM can include file cache.": "Valores ausentes: cgroup del anfitrión no disponible. La RAM puede incluir la caché de archivos.",
+    "FFmpeg ownership (current)": "Asignación de FFmpeg (actual)",
+    "Group": "Grupo",
+    "Processes": "Procesos",
+    "Disk I/O (current)": "E/S de discos (actual)",
+    "Disk": "Disco",
+    "Read MiB/s": "Lectura MiB/s",
+    "Write MiB/s": "Escritura MiB/s",
+    "Busy %": "Activo %",
+    "Queue": "Cola de espera",
+    "Kernel counters, no SMART requests. Do not add RAID and member drives.": "Contadores del kernel, sin consultas SMART. No sumar el RAID y sus discos miembros.",
+    "Hardware sensors (snapshot)": "Sensores de hardware (instantánea)",
+    "Sensor": "Sensor",
+    "Value": "Valor",
+    "Telemetry unavailable: ": "Mediciones no disponibles: ",
+    "Please refresh": "Actualice los datos",
+    "Save failed: ": "Error al guardar: ",
+    "Period": "Período",
+    "Await ms": "Espera ms",
+    "Max ": "Máx. "
+  }
+};
+const tr=(a,b)=>lang()==="de"?a:(translations[lang()]?.[b]??b);
+const fmt=(v,n=2)=>Number.isFinite(v)?new Intl.NumberFormat(locale(),{minimumFractionDigits:n,maximumFractionDigits:n}).format(v):"—";
+const unit=(v,u,n=2)=>Number.isFinite(v)?fmt(v,n)+" "+u:"—";
+const el=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n};
+const panel=(parent,title)=>{const p=el("section","sa-panel");p.append(el("h3","",title));parent.append(p);return p};
+const table=(p,heads,rows)=>{const wrap=el("div","sa-tablewrap"),t=el("table"),thead=el("thead"),h=el("tr"),body=el("tbody");heads.forEach(x=>h.append(el("th","",x)));thead.append(h);rows.forEach(r=>{const line=el("tr");r.forEach(x=>line.append(el("td","",x)));body.append(line)});t.append(thead,body);wrap.append(t);p.append(wrap)};
+let data=null, busy=false, timer=null, dirty=false;
+const words={
+ sampleError:["Messung fehlgeschlagen. Zugriff auf /host/proc und Containerprotokoll prüfen.","Sampling failed. Check /host/proc access and the container log.","Échec de la mesure. Vérifiez l’accès à /host/proc et le journal du conteneur.","Falha na leitura. Verifique o acesso a /host/proc e o registo do contentor.","Error de medición. Comprueba el acceso a /host/proc y el registro del contenedor."],
+ cacheError:["Messdatenbank nicht verfügbar. Freien Platz und Schreibrechte für /app/cache prüfen.","Measurement database unavailable. Check free space and write access to /app/cache.","Base de mesures indisponible. Vérifiez l’espace libre et les droits en écriture sur /app/cache.","Base de dados indisponível. Verifique o espaço livre e a permissão de escrita em /app/cache.","Base de datos no disponible. Comprueba el espacio libre y los permisos de escritura en /app/cache."],
+ staleError:["Seit über drei Minuten keine neue Messung. Containerprotokoll prüfen.","No new sample for over three minutes. Check the container log.","Aucune mesure depuis plus de trois minutes. Vérifiez le journal du conteneur.","Sem novas medições há mais de três minutos. Verifique o registo do contentor.","Sin mediciones nuevas desde hace más de tres minutos. Comprueba el registro del contenedor."],
+ board:["Mainboard","Motherboard","Carte mère","Placa principal","Placa base"],
+ socket:["Sockel-Nr.","Socket ID","Nº de socket","ID do socket","ID del socket"],
+ architecture:["Architektur","Architecture","Architecture","Arquitetura","Arquitectura"],
+ cores:["Kerne (online)","Online cores","Cœurs en ligne","Núcleos ativos","Núcleos activos"],
+ threads:["Threads (online)","Online threads","Threads en ligne","Threads ativos","Hilos activos"],
+ family:["Familie","Family","Famille","Família","Familia"],
+ modelId:["Modell-ID","Model ID","ID du modèle","ID do modelo","ID del modelo"],
+ microcode:["Mikrocode","Microcode","Microcode","Microcódigo","Microcódigo"],
+ extensions:["Erweiterungen","Extensions","Extensions","Extensões","Extensiones"],
+ driver:["Treiber","Driver","Pilote","Controlador","Controlador"],
+ governor:["Taktregelung","Governor","Gouverneur","Regulador","Regulador"],
+ minClock:["Min. Takt","Min. clock","Fréquence min.","Frequência mín.","Frecuencia mín."],
+ baseClock:["Basistakt","Base clock","Fréquence de base","Frequência base","Frecuencia base"],
+ maxClock:["Max. Takt","Max. clock","Fréquence max.","Frequência máx.","Frecuencia máx."],
+ address:["Geräteadresse","Device address","Adresse du périphérique","Endereço do dispositivo","Dirección del dispositivo"],
+ revision:["Revision","Revision","Révision","Revisão","Revisión"],
+ subsystem:["Subsystem-ID","Subsystem ID","ID du sous-système","ID do subsistema","ID del subsistema"],
+ link:["PCIe maximal","Max PCIe speed","Débit PCIe max.","Velocidade PCIe máx.","Velocidad PCIe máx."],
+ lanes:["PCIe-Lanes max.","Max PCIe lanes","Voies PCIe max.","Vias PCIe máx.","Carriles PCIe máx."],
+
+ auto:["Automatisch","Automatic","Automatique","Automático","Automático"],
+ manual:["Manuell","Manual","Manuel","Manual","Manual"],
+ disabled:["Deaktiviert","Disabled","Désactivé","Desativado","Desactivado"],
+ model:["Modellschätzung","Model estimate","Estimation par modèle","Estimativa por modelo","Estimación por modelo"],
+ generic:["Grobe Schätzung · Typ und Größe","Rough estimate · type and size","Estimation indicative · type et capacité","Estimativa aproximada · tipo e capacidade","Estimación aproximada · tipo y capacidad"],
+ measured:["Gemessen","Measured","Mesuré","Medido","Medido"],
+ pending:["Warte auf Zählerwerte","Waiting for counters","En attente des compteurs","A aguardar contadores","Esperando contadores"],
+ modules:["Arbeitsspeicher","Memory modules","Modules mémoire","Módulos de memória","Módulos de memoria"],
+ slot:["Steckplatz","Slot","Emplacement","Ranhura","Ranura"],
+ manufacturer:["Hersteller","Manufacturer","Fabricant","Fabricante","Fabricante"],
+ part:["Modell","Model","Modèle","Modelo","Modelo"],
+ size:["Größe","Size","Capacité","Capacidade","Capacidad"],
+ type:["Typ","Type","Type","Tipo","Tipo"],
+ speed:["Taktrate","Speed","Vitesse","Velocidade","Velocidad"],
+ voltage:["Spannung","Voltage","Tension","Tensão","Tensión"],
+ width:["Daten / Gesamt","Data / total","Données / total","Dados / total","Datos / total"],
+ note:["Automatisch verwendet zuerst RAPL DRAM, dann HWMON, danach Schätzwerte. Manuell gilt für alle Module zusammen. Änderungen ab der nächsten Erfassung.",
+ "Automatic uses RAPL DRAM first, then HWMON, then estimates. Manual power covers all modules. Changes apply from the next sample.",
+ "Priorité automatique aux compteurs RAPL DRAM, puis à HWMON et aux estimations. La valeur manuelle couvre tous les modules. Effet au prochain relevé.",
+ "O modo automático dá prioridade a RAPL DRAM, depois a HWMON e às estimativas. O valor manual abrange todos os módulos. Aplica-se a partir da próxima leitura.",
+ "El modo automático prioriza RAPL DRAM, luego HWMON y las estimaciones. El valor manual cubre todos los módulos. Se aplica desde la próxima lectura."]
+};
+const word=k=>words[k]?.[({de:0,en:1,fr:2,pt:3,es:4})[lang()]??1]??tr("Keine Daten","Unavailable");
+const origin=k=>["rapl","hwmon"].includes(k)?word("measured")+" · "+(k==="rapl"?"RAPL DRAM":"HWMON"):word(k);
+const periods=["1h","24h","7d","30d","90d"];
+const modes=["auto","manual","disabled"];
+function choices(id,values,initial,change){
+ const group=$(id);
+ group.value=initial;
+ for(const value of values){
+   const b=el("button");b.type="button";b.value=value;
+   b.addEventListener("click",()=>{
+     if(group.value===value||b.disabled)return;
+     group.value=value;syncChoices(id);change();
+   });
+   group.append(b);
+ }
+}
+function syncChoices(id){
+ const group=$(id);
+ for(const b of group.children){
+   const suffix=b.value.endsWith("h")?"h":"d";
+   const unit=({de:{h:"Std.",d:"T."},fr:{h:"h",d:"j"}}[lang()]||{})[suffix]||suffix;
+   b.textContent=id==="saMode"?word(b.value):b.value.slice(0,-1)+" "+unit;
+   b.setAttribute("aria-pressed",String(group.value===b.value));
+ }
+}
+choices("saPeriod",periods,"24h",load);
+choices("saMode",modes,"auto",()=>{dirty=true;editMode()});
+function editMode(){
+ syncChoices("saMode");
+ const manual=$("saMode").value==="manual";
+ $("saWatts").disabled=!manual;$("saWatts").required=manual;
+ $("saWatts").hidden=$("saProfileLabel").hidden=!manual;
+}
+function labels(){
+  $("saPeriod").setAttribute("aria-label",tr("Zeitraum","Period"));
+  button.title=tr("Systemanalyse","System analysis");button.setAttribute("aria-label",button.title);
+  $("saTitle").textContent=button.title;$("saRefresh").textContent=tr("Aktualisieren","Refresh");
+  $("saClose").setAttribute("aria-label",tr("Schließen","Close"));
+  $("saProfileTitle").textContent=tr("RAM-Energieprofil","RAM energy profile");
+  $("saProfileLabel").textContent=word("manual")+" · RAM (W)";
+  $("saSave").textContent=tr("Speichern","Save");
+  $("saProfileNote").textContent=word("note");
+  $("saMode").setAttribute("aria-label",$("saProfileTitle").textContent);
+  syncChoices("saPeriod");
+  editMode();
+}
+function severity(v,w,c){return !Number.isFinite(v)?"":v>=c?"sa-bad":v>=w?"sa-warn":""}
+const help=el("dialog"),helpHead=el("div","sa-head"),helpTitle=el("h3"),helpText=el("p"),helpClose=el("button","disk-details-close","✕");
+help.id="saHelp";helpTitle.id="saHelpTitle";helpText.id="saHelpText";
+help.setAttribute("aria-labelledby",helpTitle.id);
+help.setAttribute("aria-describedby",helpText.id);
+helpClose.type="button";helpClose.autofocus=true;
+helpHead.append(helpTitle,helpClose);help.append(helpHead,helpText);document.body.append(help);
+helpClose.addEventListener("click",()=>help.close());
+help.addEventListener("click",e=>{
+ if(e.target!==help)return;
+ const rect=help.getBoundingClientRect();
+ if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)help.close();
+});
+const explanations={
+ cpu:[
+ "Wie viel der gesamten Rechenleistung gerade genutzt wird. 50 % bedeutet, dass die CPU im letzten Messintervall über alle Threads hinweg etwa zur Hälfte beschäftigt war.",
+ "How busy the CPU was across all threads during the last sample interval. 50% means it was busy about half the time on average.",
+ "Activité moyenne du processeur sur tous les threads pendant le dernier intervalle. À 50 %, il était occupé environ la moitié du temps.",
+ "Ocupação média do processador em todas as threads no último intervalo. 50 % significa que esteve ocupado cerca de metade do tempo.",
+ "Actividad media del procesador en todos los hilos durante el último intervalo. Un 50 % indica que estuvo ocupado aproximadamente la mitad del tiempo."],
+ ram:[
+ "Wie viel Arbeitsspeicher belegt ist. Speicher, den Linux kurzfristig freigeben kann, zählt als verfügbar. Darunter stehen belegter und gesamter nutzbarer Speicher.",
+ "Memory in use. Linux counts memory it can reclaim quickly as available. The figures below show used and total usable memory.",
+ "Mémoire utilisée. Linux considère la mémoire rapidement récupérable comme disponible. Les chiffres indiquent la mémoire utilisée et le total utilisable.",
+ "Memória em uso. O Linux considera disponível a memória que pode libertar rapidamente. Abaixo aparecem a memória usada e o total utilizável.",
+ "Memoria en uso. Linux considera disponible la memoria que puede liberar rápidamente. Debajo se indican la memoria usada y el total utilizable."],
+ package:[
+ "Durchschnittliche Leistung des Prozessorpakets in Watt, berechnet aus dem RAPL-Energiezähler. Je nach CPU können integrierte Komponenten enthalten sein. Der Wert gilt nur für einen Teil des NAS.",
+ "Average processor package power in watts from the RAPL energy counter. It may include integrated components and covers only part of the NAS.",
+ "Puissance moyenne du processeur en watts selon le compteur RAPL. Elle peut inclure des composants intégrés et ne couvre qu’une partie du NAS.",
+ "Potência média do processador em watts segundo o contador RAPL. Pode incluir componentes integrados e cobre apenas parte do NAS.",
+ "Potencia media del procesador en vatios según el contador RAPL. Puede incluir componentes integrados y solo cubre parte del NAS."],
+ ramPower:[
+ "Leistung aller RAM-Module zusammen. Unter dem Wert steht die Quelle. Eine Modellschätzung wie 2,40 W ist ein fester Richtwert und ändert sich beim Öffnen von Programmen nicht.",
+ "Power of all memory modules combined. The source appears below. A model estimate such as 2.40 W is fixed and does not change when you open apps.",
+ "Puissance de tous les modules mémoire. La source figure en dessous. Une estimation par modèle de 2,40 W reste fixe quand vous ouvrez des applications.",
+ "Potência de todos os módulos de memória. A origem aparece em baixo. Uma estimativa por modelo de 2,40 W permanece fixa ao abrir aplicações.",
+ "Potencia de todos los módulos de memoria. El origen aparece debajo. Una estimación por modelo de 2,40 W permanece fija al abrir aplicaciones."],
+ wait:[
+ "Anteil der CPU-Zeit, in der ein Prozessor untätig war, während Daten gelesen oder geschrieben wurden. Andere Kerne können dabei weiterarbeiten. Linux ermittelt diesen Wert nur näherungsweise.",
+ "Share of CPU time spent idle while reads or writes were pending. Other cores may still be working. Linux reports an approximation.",
+ "Part du temps où un processeur était inactif pendant des lectures ou écritures en attente. Les autres cœurs peuvent travailler. Linux fournit une approximation.",
+ "Tempo percentual em que um processador esteve inativo com leituras ou escritas pendentes. Outros núcleos podem trabalhar. O Linux fornece uma aproximação.",
+ "Porcentaje de tiempo en que un procesador estuvo inactivo con lecturas o escrituras pendientes. Otros núcleos pueden trabajar. Linux ofrece una aproximación."],
+ swap:[
+ "Linux kann Speicherseiten in den Swap-Bereich auslagern, etwa auf ein Laufwerk oder in komprimierten RAM. Belegter Swap allein bedeutet keinen akuten RAM-Mangel.",
+ "Linux can move memory pages to swap on a drive or in compressed RAM. Used swap alone does not mean the system is currently short of memory.",
+ "Linux peut déplacer des pages mémoire vers un disque ou de la RAM compressée. Un espace swap occupé ne suffit pas à indiquer un manque de mémoire actuel.",
+ "O Linux pode mover páginas de memória para um disco ou para RAM comprimida. O uso de swap por si só não indica falta de memória neste momento.",
+ "Linux puede mover páginas de memoria a un disco o a RAM comprimida. El uso de swap por sí solo no indica una falta de memoria actual."],
+ pressure:[
+ "Anteil der Zeit, in der alle aktiven Aufgaben gleichzeitig auf Daten warten und keine weiterarbeiten kann. Linux glättet den Zeitanteil über 60 Sekunden. 10 % entsprechen grob 6 Sekunden pro Minute. Bleibt der Wert hoch, kann das NAS träge reagieren.",
+ "Share of time when all active tasks were waiting for I/O together and none could progress. Linux smooths this over 60 seconds. 10% is roughly 6 seconds per minute. Sustained high values can slow the NAS.",
+ "Part du temps où toutes les tâches actives attendent des entrées ou sorties et aucune ne progresse. Moyenne lissée sur 60 secondes. 10 % correspondent à environ 6 secondes par minute. Une valeur élevée persistante peut ralentir le NAS.",
+ "Tempo percentual em que todas as tarefas ativas aguardam dados em simultâneo e nenhuma avança. Média suavizada de 60 segundos. 10 % equivalem a cerca de 6 segundos por minuto. Valores altos persistentes podem tornar o NAS lento.",
+ "Porcentaje de tiempo en que todas las tareas activas esperan datos a la vez y ninguna avanza. Media suavizada de 60 segundos. Un 10 % equivale a unos 6 segundos por minuto. Los valores altos sostenidos pueden ralentizar el NAS."],
+ ffmpeg:[
+ "Anzahl laufender FFmpeg-Prozesse. Medien-Apps nutzen sie zum Beispiel für Videoumwandlungen oder Vorschaubilder. Ein Prozess kann mehrere Arbeitsabläufe (Threads) parallel ausführen.",
+ "Number of running FFmpeg processes. Media apps use them to convert videos or generate previews. Each process can run several threads in parallel.",
+ "Nombre de processus FFmpeg en cours. Les applications multimédias les utilisent pour convertir des vidéos ou créer des aperçus. Chaque processus peut exécuter plusieurs threads en parallèle.",
+ "Número de processos FFmpeg em execução. As aplicações usam-nos para converter vídeos ou gerar pré-visualizações. Cada processo pode executar várias threads em paralelo.",
+ "Número de procesos FFmpeg en ejecución. Las aplicaciones los usan para convertir vídeos o generar vistas previas. Cada proceso puede ejecutar varios hilos en paralelo."]
+};
+function tile(parent,key,name,v,suffix,detail,bar,level="",n=2){
+ const t=el("div","sa-tile"),head=el("div","sa-tile-head");
+ const index=({de:0,en:1,fr:2,pt:3,es:4})[lang()]??1;
+ const info=el("button","sa-info","i");
+ info.type="button";
+ info.setAttribute("aria-label",["Erklärung zu ","About ","À propos de ","Sobre ","Sobre "][index]+name);
+ info.setAttribute("aria-controls",help.id);
+ info.setAttribute("aria-haspopup","dialog");
+ info.addEventListener("click",()=>{
+   helpTitle.textContent=name;helpText.textContent=explanations[key][index];
+   helpClose.setAttribute("aria-label",tr("Schließen","Close"));
+   help.showModal();help.scrollTop=0;
+ });
+ head.append(el("div","sa-label",name),info);
+ t.append(head,el("div","sa-value "+level,unit(v,suffix,n)));
+ if(Number.isFinite(bar)){const track=el("div","sa-bar"),fill=el("div","sa-fill "+level);fill.style.width=Math.max(0,Math.min(100,bar))+"%";track.append(fill);t.append(track)}
+ t.append(el("div","sa-detail",detail||""));parent.append(t);
+}
+function chart(p,points,series,yMax){
+ if(points.length<2){p.append(el("div","sa-note",tr("Noch nicht genügend Messwerte.","Not enough samples yet.")));return}
+ const ns="http://www.w3.org/2000/svg", s=document.createElementNS(ns,"svg");s.setAttribute("viewBox","0 0 800 190");s.setAttribute("role","img");s.setAttribute("aria-label",series.map(x=>x[1]).join(", "));
+ const svg=(tag,attrs,text)=>{const e=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));if(text!==undefined)e.textContent=text;s.append(e);return e};
+ const start=points[0].ts,end=points.at(-1).ts, max=yMax||Math.max(1,...points.flatMap(r=>series.map(x=>Number.isFinite(r[x[0]])?r[x[0]]:0)))*1.1;
+ for(let i=0;i<=4;i++){const y=12+i*37;svg("line",{x1:45,x2:790,y1:y,y2:y,stroke:"#475363","stroke-width":.6});svg("text",{x:40,y:y+4,fill:"#aab8c8","font-size":10,"text-anchor":"end"},fmt(max*(1-i/4),0))}
+ for(const [key,name,color] of series){let path="",gap=true;for(const r of points){if(!Number.isFinite(r[key])){gap=true;continue}const x=45+745*(r.ts-start)/Math.max(1,end-start),y=160-148*r[key]/max;path+=(gap?"M":"L")+x.toFixed(2)+" "+y.toFixed(2)+" ";gap=false}svg("path",{d:path,stroke:color,fill:"none","stroke-width":1.6})}
+ [start,end].forEach((t,i)=>svg("text",{x:i?790:45,y:180,fill:"#aab8c8","font-size":11,"text-anchor":i?"end":"start"},new Date(t*1000).toLocaleString(locale(),{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})));
+ p.append(s);const l=el("div","sa-legend");series.forEach(x=>{const a=el("span","",x[1]);a.style.color=x[2];l.append(a)});p.append(l);
+}
+const boardTerms={
+ board:["Mainboard und BIOS","Motherboard and BIOS","Carte mère et BIOS","Placa principal e BIOS","Placa base y BIOS"],
+ slots:["PCI-Steckplätze und PCIe-Verbindungen","PCI slots and PCIe links","Emplacements PCI et liaisons PCIe","Ranhuras PCI e ligações PCIe","Ranuras PCI y enlaces PCIe"],
+ storage:["SATA, M.2 und NVMe","SATA, M.2 and NVMe","SATA, M.2 et NVMe","SATA, M.2 e NVMe","SATA, M.2 y NVMe"],
+ ram:["Arbeitsspeicher und Sensoren","Memory and sensors","Mémoire et capteurs","Memória e sensores","Memoria y sensores"],
+ unknown:["Unbekannt","Unknown","Inconnu","Desconhecido","Desconocido"],
+ used:["Belegt","In use","Occupé","Ocupado","Ocupado"],
+ free:["Frei","Available","Libre","Livre","Libre"],
+ up:["Verbunden","Connected","Connecté","Ligado","Conectado"],
+ down:["Getrennt","Disconnected","Déconnecté","Desligado","Desconectado"],
+ slow:["Unter Maximum","Below maximum","Sous le maximum","Abaixo do máximo","Por debajo del máximo"],
+ banks:["RAM-Steckplätze","Memory slots","Emplacements mémoire","Ranhuras de memória","Ranuras de memoria"],
+ capacity:["Maximale Kapazität","Maximum capacity","Capacité maximale","Capacidade máxima","Capacidad máxima"],
+ adapters:["Erkannte LAN-Adapter","Detected LAN adapters","Cartes LAN détectées","Adaptadores LAN detetados","Adaptadores LAN detectados"],
+ bios_date:["BIOS-Datum","BIOS date","Date du BIOS","Data da BIOS","Fecha de BIOS"],
+ loading:["Wird ausgelesen …","Reading …","Lecture …","A ler …","Leyendo …"],
+ note:["Anzahlen laut BIOS. Ein Strich bedeutet fehlende Angaben. PCIe-Verbindungen und USB-Hubs können intern sein. Sie entsprechen nicht der Anzahl der Buchsen am Gehäuse. Sensoren stammen aus der letzten Messung.",
+ "Counts come from firmware. A dash means unavailable. PCIe links and USB hubs may be internal and do not indicate external socket counts. Sensors use the latest sample.",
+ "Nombres fournis par le BIOS. Un tiret indique une donnée absente. Les liens PCIe et hubs USB peuvent être internes et ne correspondent pas aux prises externes. Capteurs du dernier relevé.",
+ "Contagens da BIOS. Um traço indica dados indisponíveis. As ligações PCIe e os hubs USB podem ser internos e não correspondem às tomadas externas. Sensores da última leitura.",
+ "Cifras de la BIOS. Un guion indica datos ausentes. Los enlaces PCIe y concentradores USB pueden ser internos y no equivalen a conectores externos. Sensores de la última lectura."]
+};
+function boardWord(k){
+ const fixed={board_vendor:word("manufacturer"),board_name:word("part"),board_version:word("revision"),bios_vendor:"BIOS · "+word("manufacturer"),bios_version:"BIOS",usb:"USB",lan:"LAN",pciCount:"PCI / PCIe (BIOS)",m2Count:"M.2 (BIOS)",sataCount:"SATA (BIOS)",usbCount:"USB (BIOS)"};
+ return Object.hasOwn(fixed,k)?fixed[k]:Object.hasOwn(boardTerms,k)?boardTerms[k][({de:0,en:1,fr:2,pt:3,es:4})[lang()]??1]:k;
+}
+const boardDialog=el("dialog"),boardHead=el("div","sa-head"),boardTitle=el("h3"),boardClose=el("button","disk-details-close","✕"),boardBody=el("div","sa-board-body");
+boardDialog.id="saBoard";boardTitle.id="saBoardTitle";
+boardDialog.setAttribute("aria-labelledby",boardTitle.id);
+boardClose.type="button";boardClose.autofocus=true;
+boardHead.append(boardTitle,boardClose);boardDialog.append(boardHead,boardBody);dialog.append(boardDialog);
+boardClose.addEventListener("click",()=>boardDialog.close());
+boardDialog.addEventListener("click",e=>{
+ if(e.target!==boardDialog)return;
+ const r=boardDialog.getBoundingClientRect();
+ if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)boardDialog.close();
+});
+let boardRequest=0;
+function showInventory(groups){
+ boardBody.replaceChildren();boardBody.append(el("p","sa-note",boardWord("note")));
+ for(const key of ["board","slots","storage","usb","lan","ram"]){
+   const section=panel(boardBody,boardWord(key)),list=el("dl","sa-module");
+   const rows=[...(groups[key]||[])];
+   if(key==="ram"){
+     for(const [sensor,v] of Object.entries(data.latest?.sensors||{})){
+       const suffix=sensor.endsWith(" RPM")?"RPM":sensor.endsWith(" °C")?"°C":"W";
+       rows.push([sensor.replace(/ (RPM|°C)$/,""),unit(v,suffix)]);
+     }
+   }
+   for(const [label,value,status] of rows){
+     const row=el("div"),val=el("dd","",value);
+     if(status)val.append(el("span","sa-state sa-state-"+status,boardWord(status)));
+     row.append(el("dt","",boardWord(label)),val);list.append(row);
+   }
+   section.append(rows.length?list:el("div","sa-note",tr("Keine Daten","Unavailable")));
+ }
+}
+async function openBoard(){
+ const request=++boardRequest;
+ boardTitle.textContent=word("board");
+ boardClose.setAttribute("aria-label",tr("Schließen","Close"));
+ boardBody.replaceChildren(el("p","sa-note",boardWord("loading")));
+ boardDialog.showModal();boardBody.scrollTop=0;
+ try{
+   const response=await fetch("/api/system-analysis/board",{cache:"no-store"});
+   if(!response.ok)throw Error("HTTP "+response.status);
+   const groups=await response.json();
+   if(request===boardRequest&&boardDialog.open)showInventory(groups);
+ }catch(e){if(request===boardRequest)boardBody.replaceChildren(el("p","sa-note",tr("Messdaten nicht verfügbar: ","Telemetry unavailable: ")+e.message))}
+}
+function hardwarePanel(root,title,items,board=false){
+ const section=panel(root,title);
+ if(board){
+   const titleNode=section.children[0],info=el("button","sa-info","i");
+   titleNode.className="sa-board-label";info.type="button";
+   info.setAttribute("aria-label",boardWord("board"));info.setAttribute("aria-haspopup","dialog");
+   info.setAttribute("aria-controls","saBoard");info.addEventListener("click",openBoard);titleNode.append(info);
+ }
+ const group=el("div","sa-modules");
+ section.append(group);
+ const fixed={pci:"PCI ID",drm:"DRM",vbios:"VBIOS",vram:"VRAM",stepping:"Stepping"};
+ for(const item of items){
+   const card=el("dl","sa-module");
+   for(const [key,value] of Object.entries(item)){
+     if(value==null||value==="")continue;
+     const row=el("div");
+     const label=fixed[key]||(/^L[0-9]/.test(key)?key+" Cache":word(key));
+     row.append(el("dt","",label),el("dd","",String(value)));
+     card.append(row);
+   }
+   if(card.children.length)group.append(card);
+ }
+ if(!group.children.length)section.append(el("p","sa-note",tr("Keine Daten","Unavailable")));
+}
+function render(){
+ const scroller=$("saScroll"),offset=scroller.scrollTop;
+ try{renderContent()}finally{scroller.scrollTop=offset}
+}
+function renderContent(){
+ labels();if(!data)return;
+ const root=$("saContent");root.replaceChildren();
+ const r=data.latest,stats=data.summary||{},hw=data.hardware||{},mods=hw.modules||[];
+ if(!dirty){$("saMode").value=data.profile.source;$("saWatts").value=data.profile.watts??"";editMode()}
+ if(data.problem)root.append(el("p","sa-note sa-warn",word(data.problem)));
+ if(!r){
+   $("saStatus").textContent=tr("Keine Daten","Unavailable");
+   if(!data.problem)root.append(el("p","sa-note",tr("Messung wird aufgebaut. Der erste CPU-Durchschnitt erscheint nach etwa einer Minute.","Collecting samples. The first CPU average appears after about a minute.")));return}
+ const status=new Date(r.ts*1000).toLocaleString(locale());$("saStatus").textContent=status+" · "+data.count+" "+tr("Messungen","samples")+(data.problem||Date.now()/1000-r.ts>180?" · "+tr("Veraltet","Stale"):"");
+ const avg=(k,u)=>tr("Ø ","Avg ")+unit(stats[k]?.avg,u)+" · "+tr("Max ","Max ")+unit(stats[k]?.max,u);
+ const grid=el("div","sa-grid");root.append(grid);
+ tile(grid,"cpu",tr("CPU-Auslastung","CPU usage"),r.cpu,"%",avg("cpu","%"),r.cpu,severity(r.cpu,75,90));
+ tile(grid,"ram",tr("RAM-Auslastung","RAM usage"),r.ram_pct,"%",unit(r.ram_gib,"GiB")+" / "+unit(r.ram_total,"GiB"),r.ram_pct,severity(r.ram_pct,80,95));
+ tile(grid,"package",tr("CPU-Package","CPU package"),r.package_w,"W",tr("RAPL-Sensor · unvalidiert","RAPL sensor · unvalidated")+" · "+avg("package_w","W"),null);
+ tile(grid,"ramPower",tr("RAM-Leistung","RAM power"),r.ram_w,"W",origin(r.ram_source),null);
+ tile(grid,"wait",tr("I/O-Wartezeit","I/O wait"),r.iowait,"%",avg("iowait","%"),r.iowait,severity(r.iowait,10,30));
+ const swap=r.swap_total?100*r.swap_gib/r.swap_total:0;
+ tile(grid,"swap","Swap",r.swap_gib,"GiB",unit(r.swap_total,"GiB")+" "+tr("Gesamt","total"),swap,severity(swap,70,90));
+ tile(grid,"pressure",tr("I/O-Druck (full)","I/O pressure (full)"),r.io_pressure,"%",avg("io_pressure","%"),r.io_pressure,severity(r.io_pressure,10,30));
+ tile(grid,"ffmpeg","FFmpeg",r.ffmpeg,tr("Prozesse","processes"),tr("Threads: ","Threads: ")+r.ffmpeg_threads+" · "+tr("Max ","Max ")+fmt(stats.ffmpeg?.max,0),null,severity(r.ffmpeg,10,25),0);
+ const health=panel(root,tr("Automatische Systembewertung","Automatic system assessment"));
+ const checks=[[tr("CPU","CPU"),stats.cpu?.avg,stats.cpu?.max,75,90],[tr("RAM","RAM"),stats.ram_pct?.avg,stats.ram_pct?.max,80,95],[tr("I/O-Wartezeit","I/O wait"),stats.iowait?.avg,stats.iowait?.max,10,30],[tr("I/O-Druck","I/O pressure"),stats.io_pressure?.avg,stats.io_pressure?.max,10,30],[tr("Speicherdruck","Memory pressure"),stats.memory_pressure?.avg,stats.memory_pressure?.max,1,10],[tr("FFmpeg-Prozesse","FFmpeg processes"),stats.ffmpeg?.avg,stats.ffmpeg?.max,10,25]];
+ for(const [name,a,m,w,c] of checks){const level=severity(m,w,c);const line=el("div","sa-line");line.append(el("span","",name+" · Ø "+fmt(a)+" / "+tr("Max ","Max ")+fmt(m)),el("span",level,!Number.isFinite(m)?tr("Keine Daten","Unavailable"):level==="sa-bad"?tr("Kritische Spitze","Critical peak"):level?tr("Erhöhte Spitze","Elevated peak"):tr("Unauffällig","Normal")));health.append(line)}
+ health.append(el("p","sa-note",tr("Schwellenwerte sind Diagnosehinweise für den gewählten Zeitraum, kein Nachweis eines Defekts. FFmpeg wird systemweit gezählt.","Thresholds are diagnostic hints for the selected period, not proof of failure. FFmpeg is counted system-wide.")));
+ const trend=panel(root,tr("Ressourcenverlauf (%)","Resource history (%)"));
+ chart(trend,data.history,[["cpu","CPU","#62ce9a"],["ram_pct","RAM","#73adf3"],["iowait",tr("I/O-Wartezeit","I/O wait"),"#f0b765"],["io_pressure",tr("I/O-Druck","I/O pressure"),"#ee8696"]],100);
+ const power=panel(root,tr("Leistungsaufnahme (W)","Power (W)"));
+ chart(power,data.history,[["package_w",tr("CPU-Package (RAPL)","CPU package (RAPL)"),"#73adf3"],["ram_w","RAM","#f0b765"]]);
+ const energy=panel(root,tr("Energie im gewählten Zeitraum","Energy in selected period"));
+ const price=data.tariff?.price_per_kwh,currency=data.tariff?.currency||"EUR";
+ function cost(wh){if(!Number.isFinite(wh)||!Number.isFinite(price))return "—";try{return "≈ "+new Intl.NumberFormat(locale(),{style:"currency",currency}).format(wh/1000*price)}catch(_){return "—"}}
+ table(energy,[tr("Komponente","Component"),"Wh","kWh",tr("Kosten","Cost")],[[tr("CPU-Package (RAPL, unvalidiert)","CPU package (RAPL, unvalidated)"),fmt(data.totals.package_wh),fmt(Number.isFinite(data.totals.package_wh)?data.totals.package_wh/1000:null,4),cost(data.totals.package_wh)],...Object.entries(data.ram_sources||{}).filter(([k])=>k!=="legacy").map(([k,wh])=>["RAM · "+origin(k),fmt(wh),fmt(wh/1000,4),cost(wh)])]);
+ energy.append(el("p","sa-note",tr("Nur erfasste Intervalle, keine Hochrechnung. Kein Gesamtverbrauch des NAS; Sensorbereiche können sich überschneiden. RAPL und Zenpower können abweichen.","Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.")+" · "+unit(data.coverage_seconds/3600,"h")));
+ const svc=panel(root,tr("Systemdienste","System services"));
+ table(svc,[tr("Dienst","Service"),"CPU %","Ø CPU %","Max CPU %","RAM MiB","Max RAM MiB","Swap MiB"],Object.entries(data.services||{}).map(([k,v])=>{const x=r.services?.[k]||{}, mib=z=>Number.isFinite(z)?fmt(z/1048576,1):"—";return [k,fmt(x.cpu,3),fmt(v.cpu?.avg,3),fmt(v.cpu?.max,3),mib(x.ram),mib(v.ram?.max),mib(x.swap)]}));
+ svc.append(el("p","sa-note",tr("Fehlende Werte: Host-cgroup nicht verfügbar. RAM enthält ggf. Dateicache.","Missing values: host cgroup unavailable. RAM can include file cache.")));
+ const ff=panel(root,tr("FFmpeg-Zuordnung (aktuell)","FFmpeg ownership (current)"));
+ table(ff,[tr("Gruppe","Group"),tr("Prozesse","Processes")],Object.entries(r.ffmpeg_groups||{}).map(([k,v])=>[k,String(v)]));
+ const disks=panel(root,tr("Datenträger-I/O (aktuell)","Disk I/O (current)"));
+ table(disks,[tr("Laufwerk","Disk"),tr("Lesen MiB/s","Read MiB/s"),tr("Schreiben MiB/s","Write MiB/s"),tr("Aktiv %","Busy %"),tr("Wartezeit ms","Await ms"),tr("Warteschlange","Queue")],Object.entries(r.disks||{}).map(([k,v])=>[k,fmt(v.read_mib_s),fmt(v.write_mib_s),fmt(v.busy_pct),fmt(v.await_ms),fmt(v.queue)]));
+ disks.append(el("p","sa-note",tr("Kernel-Zähler, keine SMART-Abfragen. RAID und Mitgliedslaufwerke nicht addieren.","Kernel counters, no SMART requests. Do not add RAID and member drives.")));
+ const sensors=panel(root,tr("Hardware-Sensoren (Momentaufnahme)","Hardware sensors (snapshot)"));
+ table(sensors,[tr("Sensor","Sensor"),tr("Wert","Value")],Object.entries(r.sensors||{}).map(([k,v])=>[k,unit(v,k.endsWith("°C")?"°C":k.endsWith(" RPM")?"RPM":"W")]));
+ hardwarePanel(root,word("board"),[{part:hw.board}],true);
+ hardwarePanel(root,"CPU",hw.cpus?.length?hw.cpus:[{part:hw.cpu}]);
+ hardwarePanel(root,"GPU",hw.gpus||[]);
+ if(mods.length){
+   const memory=panel(root,word("modules"));
+   const modules=el("div","sa-modules");
+   memory.append(modules);
+   const fields=["slot","manufacturer","part","size","type","speed","voltage","width"].map(word).concat("Rank");
+   mods.forEach((m,index)=>{
+     const total=parseInt(m["Total Width"]),bits=parseInt(m["Data Width"]);
+     const detail=[m.Type,m["Form Factor"],m["Type Detail"],total>bits?"ECC*":""].filter(Boolean).join(" · ");
+     const values=[m.Locator,m.Manufacturer,m["Part Number"],m.Size,detail,m["Configured Memory Speed"]||m.Speed,m["Configured Voltage"],[m["Data Width"],m["Total Width"]].map(x=>x||"—").join(" / "),m.Rank].map(x=>x||"—");
+     const card=el("dl","sa-module");
+     fields.forEach((field,i)=>{
+       const row=el("div");
+       row.append(el("dt","",i===0?field+" · #"+(index+1):field),el("dd","",values[i]));
+       card.append(row);
+     });
+     modules.append(card);
+   });
+   if(mods.some(m=>parseInt(m["Total Width"])>parseInt(m["Data Width"])))memory.append(el("p","sa-note",["* ECC laut Busbreite möglich. Aktiver Schutz nicht bestätigt.","* Bus width suggests ECC. Active protection unconfirmed.","* Largeur compatible ECC. Activation non confirmée.","* Largura compatível com ECC. Ativação não confirmada.","* Ancho compatible con ECC. Activación sin confirmar."][({de:0,en:1,fr:2,pt:3,es:4})[lang()]??1]));
+ }
+}
+async function load(){
+ if(busy||!dialog.open)return;busy=true;$("saRefresh").disabled=true;
+ for(const b of $("saPeriod").children)b.disabled=true;
+ try{const response=await fetch("/api/system-analysis?period="+encodeURIComponent($("saPeriod").value),{cache:"no-store"});if(!response.ok){
+   if(response.status===503&&(await response.json()).detail==="cacheError"){
+     $("saStatus").textContent=word("cacheError");return;
+   }
+   throw Error("HTTP "+response.status)
+ }data=await response.json();render()}
+ catch(e){$("saStatus").textContent=tr("Messdaten nicht verfügbar: ","Telemetry unavailable: ")+e.message}
+ finally{busy=false;$("saRefresh").disabled=false;for(const b of $("saPeriod").children)b.disabled=false}
+}
+function autoRefresh(){
+ if(!dialog.open||document.hidden||boardDialog.open||help.open||busy)return;
+ load();
+}
+button.addEventListener("click",()=>{
+ if(dialog.open)return;
+ dialog.showModal();
+ $("saScroll").scrollTop=0;
+ load();
+ timer=setInterval(autoRefresh,60000);
+});
+document.addEventListener("visibilitychange",autoRefresh);
+$("saClose").addEventListener("click",()=>dialog.close());
+dialog.addEventListener("close",()=>{if(boardDialog.open)boardDialog.close();if(help.open)help.close();clearInterval(timer);timer=null;button.focus()});
+$("saRefresh").addEventListener("click",load);
+$("saWatts").addEventListener("input",()=>dirty=true);
+$("saProfileForm").addEventListener("submit",async e=>{e.preventDefault();const raw=$("saWatts").value.trim(),v=$("saMode").value==="manual"?Number(raw):null;if(v!==null&&(!Number.isFinite(v)||v<0||v>200))return;$("saSave").disabled=true;try{const response=await fetch("/api/system-analysis/ram-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({watts:v,automatic:$("saMode").value==="auto"})});if(!response.ok)throw Error("HTTP "+response.status);dirty=false;await load()}catch(e){$("saStatus").textContent=tr("Speichern fehlgeschlagen: ","Save failed: ")+e.message}finally{$("saSave").disabled=false}});
+new MutationObserver(()=>{labels();if(dialog.open&&data)render()}).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+labels();
+})();
+</script>
+
+<style>
+#dmBench{width:min(460px,92vw);max-height:86vh;border:1px solid #496b8e;border-radius:14px;background:#17222c;color:#e8edf2;padding:0;box-shadow:0 20px 60px #0009;scrollbar-width:thin;font:14px/1.5 system-ui,sans-serif}
+#dmBench::backdrop{background:#03080dbe}
+#dmBench .dmBenchHead{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;background:#1d2a36;border-bottom:1px solid #354c62}
+#dmBench h3{margin:0;font:600 16px system-ui}
+#dmBench section{padding:16px 18px}
+#dmBench p{margin:10px 0;white-space:pre-line}
+#dmBenchTarget{overflow-wrap:anywhere}
+#dmBenchMessage{color:#ffcf80}
+#dmBenchResult{font-variant-numeric:tabular-nums;color:#78dfbf;font-size:16px}
+#dmBenchActions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
+#dmBenchActions button{border:1px solid #395c82;border-radius:7px;background:#1d3043;color:#c1d6eb;font:600 12px system-ui;padding:8px 11px;cursor:pointer}
+#diskDetailsBody .detail-smart-title:has(#dmBenchLaunch){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;padding:10px 16px}
+#dmBenchLaunch.smart-action-text-button {
+    width: 184px !important;
+    min-width: 184px;
+    max-width: 184px;
+    height: 30px;
+    min-height: 30px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 12px !important;
+    border: 1px solid rgba(91, 156, 255, .34);
+    border-radius: 8px;
+    background: rgba(24, 34, 45, .84);
+    color: #d5e5ff;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 11.6px;
+    font-weight: 760;
+    font-style: normal;
+    letter-spacing: .08px;
+    line-height: 1;
+    text-align: center;
+    white-space: nowrap;
+    box-sizing: border-box;
+    cursor: pointer;
+    transition: none !important;
+    transform: none !important;
+    animation: none !important;
+    margin: 0 0 0 auto;
+}
+#dmBenchLaunch.smart-action-text-button:hover {
+    background: rgba(45, 78, 112, .58);
+    border-color: rgba(91, 156, 255, .54);
+    color: #eef5ff;
+}
+#dmBenchLaunch.smart-action-text-button{flex:0 0 auto}
+/* Without ATA details the empty second grid track still reserves a gap. */
+#diskDetailsBody .detail-smart-actions-top-tools .smart-top-tool-buttons > .smart-history-info-button:only-child{
+ grid-column:-2 / -1;
+ justify-self:end;
+}
+@media(min-width:641px) and (max-width:1199px){
+ #dmBenchLaunch.smart-action-text-button{width:calc((100% - 24px) / 3)!important;min-width:0;max-width:none}
+}
+@media(max-width:640px){
+ #dmBenchLaunch.smart-action-text-button{width:100%!important;min-width:0;max-width:none}
+}
+#dmBenchResult{overflow-wrap:anywhere}
+#dmBenchActions button:hover{background:#294768}
+#dmBenchActions #dmBenchStart{background:#244875;border-color:#5387c5}
+#dmBench [hidden],#dmBenchLaunch[hidden]{display:none!important}
+#dmBench button:disabled{opacity:.55;cursor:wait}
+#dmBench label{display:flex;align-items:flex-start;gap:8px;margin:12px 0}
+</style>
+<script id="disk-speed-test">
+(()=>{
+ const overlay=document.getElementById("diskDetailsOverlay"),body=document.getElementById("diskDetailsBody");
+ if(!overlay||!body)return;
+ const launch=document.createElement("button"),modal=document.createElement("dialog");
+ launch.type="button";launch.id="dmBenchLaunch";launch.className="smart-action-text-button";launch.setAttribute("aria-haspopup","dialog");launch.setAttribute("aria-controls","dmBench");
+ modal.id="dmBench";modal.setAttribute("aria-labelledby","dmBenchTitle");modal.setAttribute("aria-describedby","dmBenchMessage");
+ modal.innerHTML='<div class="dmBenchHead"><h3 id="dmBenchTitle"></h3><button type="button" class="disk-details-close">×</button></div><section><strong id="dmBenchTarget"></strong><p id="dmBenchMessage"></p><label><input type="checkbox"><span></span></label><p id="dmBenchResult" role="status"></p><div id="dmBenchActions"><button type="button" autofocus></button><button type="button" id="dmBenchStart"></button></div></section>';
+ document.body.append(modal);
+ const q=s=>modal.querySelector(s),close=q(".dmBenchHead button"),cancel=q("#dmBenchActions button"),start=q("#dmBenchStart"),write=q("input"),message=q("#dmBenchMessage"),result=q("#dmBenchResult");
+ const copy={
+ de:["Leistungstest","Achtung: Eine schlafende Festplatte wird aufgeweckt. Der Test liest 128 MiB und kann andere Zugriffe kurz verlangsamen.","Zusätzlich 128 MiB in eine temporäre Datei schreiben. Sie wird automatisch entfernt.","Abbrechen","Test starten","Test läuft …","Lesegeschwindigkeit","Schreibgeschwindigkeit","Schließen","Schreibtest ausgelassen. Kein geeignetes einzelnes Datenvolume mit mindestens 1.152 MiB freiem Platz gefunden.","Test fehlgeschlagen oder Direktzugriff nicht unterstützt.","Laufwerk nicht eindeutig erkannt. Bitte Details neu öffnen.","Ein Test läuft bereits.","Schreibtest fehlgeschlagen oder nicht unterstützt."],
+ en:["Performance test","Warning: This wakes a sleeping drive. Reading 128 MiB may briefly slow other operations.","Also write 128 MiB to an automatically removed temporary file.","Cancel","Start test","Testing …","Read speed","Write speed","Close","Write skipped. No eligible single-drive volume with at least 1,152 MiB free.","Test failed or direct I/O unsupported.","Drive identity unavailable. Reopen details.","Another test is running.","Write failed or unsupported."],
+ fr:["Test de performance","Attention, le test réveille le disque en veille. La lecture de 128 Mio peut ralentir les autres accès.","Écrire aussi 128 Mio dans un fichier temporaire supprimé automatiquement.","Annuler","Démarrer","Test en cours …","Vitesse de lecture","Vitesse d’écriture","Fermer","Écriture ignorée. Aucun volume individuel compatible avec 1 152 Mio libres.","Échec ou accès direct non pris en charge.","Disque non identifié. Rouvrez les détails.","Un test est déjà en cours.","Écriture impossible ou non prise en charge."],
+ pt:["Teste de desempenho","Atenção, o teste acorda o disco em repouso. A leitura de 128 MiB pode atrasar outros acessos.","Escrever também 128 MiB num ficheiro temporário eliminado automaticamente.","Cancelar","Iniciar teste","A testar …","Velocidade de leitura","Velocidade de escrita","Fechar","Escrita ignorada. Sem volume individual compatível com 1 152 MiB livres.","Falha ou acesso direto não suportado.","Disco não identificado. Reabra os detalhes.","Já existe um teste em curso.","Falha na escrita ou operação não suportada."],
+ es:["Prueba de rendimiento","Atención, la prueba despierta el disco en reposo. Leer 128 MiB puede ralentizar otros accesos.","Escribir también 128 MiB en un archivo temporal que se elimina automáticamente.","Cancelar","Iniciar prueba","En curso …","Velocidad de lectura","Velocidad de escritura","Cerrar","Escritura omitida. No hay volumen individual compatible con 1 152 MiB libres.","Error o acceso directo no compatible.","Disco sin identificar. Vuelve a abrir los detalles.","Ya hay una prueba en curso.","Escritura fallida o no compatible."]
+ };
+ let busy=false,target=null,t=copy.en;
+ function selected(){return !state.selectedRaid&&state.disks.find(d=>d.device===state.selectedDevice)}
+ const titles={de:"Lese- und Schreibgeschwindigkeit",en:"Read and write speeds",fr:"Vitesses de lecture et d’écriture",pt:"Velocidades de leitura e escrita",es:"Velocidades de lectura y escritura"};
+ function sync(){
+   const heading=body.querySelector(".detail-smart .detail-smart-title");
+   if(!heading||!selected()){launch.remove();return}
+   launch.textContent=(copy[state.language]||copy.en)[0];
+   if(launch.parentElement!==heading)heading.append(launch);
+ }
+ const observer=new MutationObserver(sync);
+ observer.observe(overlay,{attributes:true,attributeFilter:["class","aria-hidden"]});
+ observer.observe(body,{childList:true});
+ observer.observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});sync();
+ function dismiss(){if(!busy)modal.close()}
+ cancel.onclick=close.onclick=dismiss;
+ modal.addEventListener("cancel",e=>{if(busy)e.preventDefault()});
+ function finish(){
+   busy=false;cancel.disabled=close.disabled=false;start.hidden=true;q("label").hidden=true;cancel.textContent=t[8];cancel.focus();
+ }
+ launch.onclick=()=>{
+   const disk=selected();if(!disk||busy)return;
+   target={device:disk.device,sequence:disk.disk_sequence};
+   t=copy[state.language]||copy.en;
+   q("h3").textContent=titles[state.language]||titles.en;close.setAttribute("aria-label",t[8]);
+   q("strong").textContent=[disk.path||disk.device,disk.model].filter(Boolean).join(" · ");
+   message.textContent=t[1];q("span").textContent=t[2];result.textContent="";
+   write.checked=false;write.disabled=start.disabled=start.hidden=q("label").hidden=false;
+   cancel.textContent=t[3];start.textContent=t[4];modal.showModal();cancel.focus();
+   if(!target.sequence){message.textContent=t[11];finish()}
+ };
+ start.onclick=async()=>{
+   if(busy||!modal.open||start.hidden)return;
+   const disk=selected();
+   if(!disk||disk.device!==target.device||disk.disk_sequence!==target.sequence){message.textContent=t[11];finish();return}
+   busy=true;write.disabled=start.disabled=cancel.disabled=close.disabled=true;
+   const includeWrite=write.checked;
+   message.textContent=t[5];
+   const rate=x=>x.toLocaleString(state.language,{minimumFractionDigits:2,maximumFractionDigits:2})+" MiB/s";
+   try{
+     const response=await fetch("/api/drive-speed-test",{method:"POST",headers:{"Content-Type":"application/json","X-Disk-Monitor-Test":"confirmed"},body:JSON.stringify({...target,confirmed:true,write:includeWrite})});
+     const data=await response.json();
+     if(!response.ok){message.textContent=t[data.detail==="busy"?12:data.detail==="changed"?11:10];return}
+     message.textContent="";
+     result.textContent=t[6]+" · "+rate(data.read);
+     if(includeWrite){
+       if(data.write==null)message.textContent=t[data.writeError?13:9];
+       else result.textContent+="\n"+t[7]+" · "+rate(data.write);
+     }
+   }catch{message.textContent=t[10]}finally{finish()}
+ };
+})();
+</script>

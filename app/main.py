@@ -10756,6 +10756,7 @@ def get_disks():
                 "device": device,
 
                 "path": f"/dev/{device}",
+                "disk_sequence": read_file(device_path / "diskseq"),
 
                 "type": disk_type,
 

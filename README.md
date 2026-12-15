@@ -2,12 +2,37 @@
 
 Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/Linux.
 
-> **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
+## Stable release 0.32.107 · 2026-12-15
 
-## Current development versions
+**What's new in 0.32.107**
 
-- Backend: `0.22.44`
-- Frontend: `0.32.106`
+- Open System Analysis to review CPU, RAM, swap, I/O waits, memory and I/O pressure, FFmpeg activity, selected services and drive throughput. Samples are stored locally every minute for up to 90 days. All five time ranges refresh while the window is visible.
+- Inspect CPU, GPU and memory modules. The motherboard info button shows BIOS, PCIe, SATA, M.2, USB, Ethernet speeds, fans and temperatures where supported. Firmware port counts can include internal connections.
+- Review CPU package and RAM energy and estimated costs using your saved tariff. RAM power is identified as measured, estimated or manual. You can also disable it. Sensor coverage varies and values can overlap.
+- Choose Performance test beside SMART history to measure sequential read speed. Confirmation is required because a sleeping drive will wake. The optional write test uses a temporary file on a supported single-drive volume and requires 1,152 MiB free.
+- Includes metric explanations, fixed controls, improved scrolling, aligned SMART buttons and clearer error messages in German, English, French, Portuguese and Spanish. Invalid process names and faulty sensor readings no longer interrupt the entire sample.
+
+The analysis window opens at the top and keeps your position during refreshes. The fixed header shows the selected interval, timestamp and sample count. Use the info buttons for explanations. The first CPU average needs two samples, about one minute apart. The analysis uses host counters from `/host/proc` and `/host/sys` and stores its history in `/app/cache/system_analysis.sqlite3`. Preserve the existing cache when upgrading.
+
+### Interpreting power readings
+
+The RAM profile prioritizes RAPL DRAM and supported HWMON readings, then falls back to a model estimate or a rough DDR3/DDR4/DDR5 estimate when possible. Generic estimates are uncalibrated. Manual values cover all modules together. Unattributed legacy RAM readings are excluded from energy calculations. Component readings do not represent total NAS consumption.
+
+### Drive performance test
+
+The read test transfers 128 MiB using direct I/O. The optional write test writes and flushes 128 MiB to an unnamed temporary file, removed automatically on close. It skips RAID members and volumes without a verified direct mount. Direct I/O and temporary file support depend on the host. Results reflect a short sequential workload and can vary with caching and other activity.
+
+### Änderungen auf Deutsch
+
+**Neu in Version 0.32.107**
+
+- Die Systemanalyse zeigt CPU, RAM, Swap, I/O-Wartezeit, Speicher- und I/O-Druck, FFmpeg, ausgewählte Dienste und Laufwerksaktivität. Disk Monitor speichert jede Minute eine Messung lokal für bis zu 90 Tage. Alle fünf Zeiträume aktualisieren sich bei geöffnetem Fenster automatisch.
+- Neue Details zu CPU, GPU und RAM-Modulen. Über das ⓘ am Mainboard siehst du je nach Hardware BIOS, PCIe, SATA, M.2, USB, LAN-Geschwindigkeiten, Lüfter und Temperaturen. Vom BIOS gemeldete Anschlüsse können intern sein.
+- Energie und geschätzte Kosten für CPU-Paket und RAM mit dem gespeicherten Stromtarif. Die RAM-Anzeige unterscheidet Messwerte, Schätzungen und manuelle Angaben und lässt sich deaktivieren. Sensorbereiche können sich überschneiden.
+- Der Leistungstest bei den SMART-Attributen misst die sequenzielle Lesegeschwindigkeit. Er startet erst nach Bestätigung und weckt schlafende Laufwerke auf. Der optionale Schreibtest verwendet eine temporäre Datei auf einem unterstützten Einzelvolume und benötigt 1.152 MiB freien Platz.
+- Erklärungen zu den Messwerten, feste Bedienelemente, verbessertes Scrollen, bündige SMART-Buttons und klarere Fehlermeldungen in fünf Sprachen. Ungültige Prozessnamen und fehlerhafte Sensorwerte unterbrechen nicht mehr die gesamte Messung.
+
+### Existing SMART and tariff features
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 
@@ -19,6 +44,7 @@ The current stable image is published automatically to GitHub Container Registry
 
 ```text
 ghcr.io/isanto1306/disk-monitor:latest
+ghcr.io/isanto1306/disk-monitor:0.32.107
 ```
 
 ## Features
@@ -169,7 +195,7 @@ Important:
 - Disk Monitor does not intentionally wake a sleeping USB HDD just to verify the estimate during normal monitoring.
 - If the configured time does not match the enclosure's actual behavior, the displayed estimated standby state may be inaccurate.
 
-## Update during development
+## Updating an existing installation
 
 ```bash
 git pull

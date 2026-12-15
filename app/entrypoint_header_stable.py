@@ -13,8 +13,11 @@ import email_notifications
 
 
 app = entrypoint.app
-app.version = "0.22.44"
-entrypoint.main.app.version = "0.22.44"
+_version_file = Path(__file__).with_name("VERSION")
+if not _version_file.exists():
+    _version_file = _version_file.parent.parent / "VERSION"
+VERSION = _version_file.read_text(encoding="utf-8").strip()
+app.version = entrypoint.main.app.version = VERSION
 
 email_notifications.install(app, entrypoint.main)
 
@@ -414,10 +417,10 @@ if _original_disks_route is not None:
 # the page. Skip that extra padding only when the body-width compensation is
 # already active. The scroll lock itself and all panel behavior stay unchanged.
 if entrypoint._index_html is not None:
-    entrypoint._index_html = entrypoint._index_html.replace(
-        '"v0.32.86"',
-        '"v0.32.106"',
-        1,
+    # Update both the initial HTML label and the JavaScript version.
+    entrypoint._index_html = (
+        entrypoint._index_html
+        .replace("v0.32.86", f"v{VERSION}")
     )
 
     beta13_layout_patch = r"""
@@ -2384,3 +2387,11 @@ html:lang(es) .disk-column > .disk-card.compact:not(.current-access-expanded) {
         entrypoint._index_html = entrypoint._index_html.replace(
             "</body>", energy_tariff_beta3_patch + "\n</body>", 1
         )
+
+
+# Independent host system analysis module.
+import system_analysis
+system_analysis.install(app, entrypoint.main.require_auth)
+if entrypoint._index_html is not None:
+    system_analysis_html = (entrypoint.main.STATIC_DIR / "system-analysis.html").read_text(encoding="utf-8")
+    entrypoint._index_html = entrypoint._index_html.replace("</body>", system_analysis_html + "\n</body>", 1)
