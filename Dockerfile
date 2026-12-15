@@ -16,6 +16,7 @@ RUN apk add --no-cache \
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
+COPY BETA_VERSION /app/BETA_VERSION
 COPY app/main.py /app/main.py
 COPY app/entrypoint.py /app/entrypoint.py
 COPY app/entrypoint_header_stable.py /app/entrypoint_header_stable.py

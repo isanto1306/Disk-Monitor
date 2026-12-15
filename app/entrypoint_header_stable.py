@@ -13,8 +13,11 @@ import email_notifications
 
 
 app = entrypoint.app
-app.version = "0.22.45-beta.1"
-entrypoint.main.app.version = "0.22.45-beta.1"
+_version_file = Path(__file__).with_name("BETA_VERSION")
+if not _version_file.exists():
+    _version_file = _version_file.parent.parent / "BETA_VERSION"
+BETA_VERSION = _version_file.read_text(encoding="utf-8").strip()
+app.version = entrypoint.main.app.version = BETA_VERSION
 
 email_notifications.install(app, entrypoint.main)
 
@@ -417,8 +420,8 @@ if entrypoint._index_html is not None:
     # Update both the initial HTML label and the JavaScript version.
     entrypoint._index_html = (
         entrypoint._index_html
-        .replace("v0.32.86", "v0.32.107-beta.1")
-        .replace("v0.32.106-beta.5", "v0.32.107-beta.1")
+        .replace("v0.32.86", f"v{BETA_VERSION}")
+        .replace("v0.32.106-beta.5", f"v{BETA_VERSION}")
     )
 
     beta13_layout_patch = r"""

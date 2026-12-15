@@ -71,7 +71,13 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 #saDialog button.sa-info::after{content:"";position:absolute;inset:3px;border:1.3px solid currentColor;border-radius:50%}
 #saDialog button.sa-info:is(:hover,:focus-visible,[aria-expanded=true]){color:#a9d5ff;background:#23415b}
 #saDialog button.sa-info:focus-visible{outline:2px solid #73adf3}
-.sa-explanation{border-top:1px solid #354c62;margin-top:10px;padding-top:9px;font-size:13px;line-height:1.5;color:#d7e0e8;overflow-wrap:anywhere}
+#saHelp{width:min(440px,92vw);max-height:85dvh;box-sizing:border-box;padding:0;border:1px solid #496b8e;border-radius:14px;background:#17222c;color:#e8edf2;box-shadow:0 20px 60px #0009;font:14px system-ui,sans-serif;overscroll-behavior:contain;scrollbar-width:thin}
+#saHelp::backdrop{background:rgba(3,8,13,.58)}
+#saHelp .sa-head{padding:12px 16px;background:#1d2a36;border-bottom:1px solid #354c62;flex-wrap:nowrap}
+#saHelpTitle{margin:0;font:600 16px system-ui,sans-serif;overflow-wrap:anywhere}
+#saHelpText{margin:0;padding:18px;line-height:1.6;overflow-wrap:anywhere}
+#saHelp .disk-details-close{flex:none;cursor:pointer;background:transparent;border:0;color:#aab8c8;font-size:18px}
+#saHelp .disk-details-close:hover{color:#a9d5ff}
 .sa-tile-head .sa-label{overflow-wrap:anywhere}
 </style>
 <script id="disk-monitor-system-analysis-script">
@@ -364,7 +370,18 @@ function labels(){
   editMode();
 }
 function severity(v,w,c){return !Number.isFinite(v)?"":v>=c?"sa-bad":v>=w?"sa-warn":""}
-let openMetric=null;
+const help=el("dialog"),helpHead=el("div","sa-head"),helpTitle=el("h3"),helpText=el("p"),helpClose=el("button","disk-details-close","✕");
+help.id="saHelp";helpTitle.id="saHelpTitle";helpText.id="saHelpText";
+help.setAttribute("aria-labelledby",helpTitle.id);
+help.setAttribute("aria-describedby",helpText.id);
+helpClose.type="button";helpClose.autofocus=true;
+helpHead.append(helpTitle,helpClose);help.append(helpHead,helpText);document.body.append(help);
+helpClose.addEventListener("click",()=>help.close());
+help.addEventListener("click",e=>{
+ if(e.target!==help)return;
+ const rect=help.getBoundingClientRect();
+ if(e.clientX<rect.left||e.clientX>rect.right||e.clientY<rect.top||e.clientY>rect.bottom)help.close();
+});
 const explanations={
  cpu:[
  "Wie viel der gesamten Rechenleistung gerade genutzt wird. 50 % bedeutet, dass die CPU im letzten Messintervall über alle Threads hinweg etwa zur Hälfte beschäftigt war.",
@@ -418,28 +435,20 @@ const explanations={
 function tile(parent,key,name,v,suffix,detail,bar,level="",n=2){
  const t=el("div","sa-tile"),head=el("div","sa-tile-head");
  const index=({de:0,en:1,fr:2,pt:3,es:4})[lang()]??1;
- const info=el("button","sa-info","i"),help=el("div","sa-explanation",explanations[key][index]);
- info.type="button";help.id="sa-help-"+key;
+ const info=el("button","sa-info","i");
+ info.type="button";
  info.setAttribute("aria-label",["Erklärung zu ","About ","À propos de ","Sobre ","Sobre "][index]+name);
  info.setAttribute("aria-controls",help.id);
- function expand(show){
-   help.hidden=!show;info.setAttribute("aria-expanded",String(show));
- }
- expand(openMetric===key);
+ info.setAttribute("aria-haspopup","dialog");
  info.addEventListener("click",()=>{
-   if(openMetric && openMetric!==key){
-     const old=$("sa-help-"+openMetric);
-     if(old){old.hidden=true;old.parentElement.querySelector(".sa-info").setAttribute("aria-expanded","false")}
-   }
-   openMetric=openMetric===key?null:key;expand(openMetric===key);
- });
- info.addEventListener("keydown",event=>{
-   if(event.key==="Escape"&&!help.hidden){event.preventDefault();event.stopPropagation();openMetric=null;expand(false)}
+   helpTitle.textContent=name;helpText.textContent=explanations[key][index];
+   helpClose.setAttribute("aria-label",tr("Schließen","Close"));
+   help.showModal();help.scrollTop=0;
  });
  head.append(el("div","sa-label",name),info);
  t.append(head,el("div","sa-value "+level,unit(v,suffix,n)));
  if(Number.isFinite(bar)){const track=el("div","sa-bar"),fill=el("div","sa-fill "+level);fill.style.width=Math.max(0,Math.min(100,bar))+"%";track.append(fill);t.append(track)}
- t.append(el("div","sa-detail",detail||""),help);parent.append(t);
+ t.append(el("div","sa-detail",detail||""));parent.append(t);
 }
 function chart(p,points,series,yMax){
  if(points.length<2){p.append(el("div","sa-note",tr("Noch nicht genügend Messwerte.","Not enough samples yet.")));return}
@@ -543,9 +552,9 @@ async function load(){
  catch(e){$("saStatus").textContent=tr("Messdaten nicht verfügbar: ","Telemetry unavailable: ")+e.message}
  finally{busy=false;$("saRefresh").disabled=false}
 }
-button.addEventListener("click",()=>{if(!dialog.open){dialog.showModal();load();timer=setInterval(()=>{if(["1h","24h"].includes($("saPeriod").value))load()},60000)}});
+button.addEventListener("click",()=>{if(!dialog.open){dialog.showModal();load();timer=setInterval(()=>{if(!help.open&&["1h","24h"].includes($("saPeriod").value))load()},60000)}});
 $("saClose").addEventListener("click",()=>dialog.close());
-dialog.addEventListener("close",()=>{openMetric=null;clearInterval(timer);timer=null;button.focus()});
+dialog.addEventListener("close",()=>{if(help.open)help.close();clearInterval(timer);timer=null;button.focus()});
 $("saRefresh").addEventListener("click",load);
 $("saPeriod").addEventListener("change",()=>{if(busy){$("saStatus").textContent=tr("Bitte aktualisieren","Please refresh");return}load()});
 $("saMode").addEventListener("change",()=>{dirty=true;editMode()});
