@@ -92,6 +92,30 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 .sa-state-up,.sa-state-used{color:#69d4a9}
 .sa-state-slow{color:#ffc26d}
 .sa-state-unknown{color:#98aabe}
+#saDialog .sa-choices{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
+#saDialog .sa-choices button,#saDialog #saRefresh,#saDialog #saSave,#saDialog #saWatts{
+ border:1px solid rgba(91,156,255,.34);background:rgba(91,156,255,.07);color:#9fb3c5;
+ border-radius:7px;padding:8px 11px;font-size:12px;font-weight:700;min-height:32px;line-height:14px
+}
+#saDialog .sa-choices button[aria-pressed=true],#saDialog :is(.sa-choices button,#saRefresh,#saSave):is(:hover,:active):enabled,#saDialog #saWatts:focus{
+ background:rgba(91,156,255,.20);border-color:rgba(91,156,255,.60);color:#d2e1ff
+}
+#saDialog :is(.sa-choices button,#saRefresh,#saSave,#saWatts):focus-visible{outline:2px solid #73adf3;outline-offset:2px}
+#saDialog .sa-choices button:disabled{opacity:1;cursor:wait}
+#saDialog #saSave{margin-left:auto}
+#saProfileLabel{font-size:12px;color:#aab8c8}
+@media(max-width:820px){
+ #saStatus{order:3;flex:0 0 100%}
+ #saDialog #saRefresh{margin-left:auto}
+}
+@media(max-width:560px){
+ #saDialog #saPeriod{flex:1 0 100%;gap:4px}
+ #saDialog #saPeriod button{padding:7px 3px;flex:1;white-space:nowrap}
+ #saDialog #saMode{gap:5px}
+ #saDialog #saMode button{padding:7px 6px}
+ #saStatus{order:0;flex:1;text-align:left}
+}
+@media(max-height:460px){#saDialog .sa-toolbar{gap:4px}#saDialog #saPeriod button{min-height:28px;padding:5px}}
 </style>
 <script id="disk-monitor-system-analysis-script">
 (() => {
@@ -104,7 +128,7 @@ button.setAttribute("aria-haspopup","dialog");
 button.innerHTML='<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>';
 header.insertBefore(button,document.getElementById("settingsButton"));
 const dialog=document.createElement("dialog");dialog.id="saDialog";
-dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-toolbar"><select id="saPeriod" aria-label="Period"><option value="1h">1 h</option><option value="24h" selected>24 h</option><option value="7d">7 d</option><option value="30d">30 d</option><option value="90d">90 d</option></select><span id="saStatus" role="status" class="sa-detail"></span><button id="saRefresh" type="button"></button></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><select id="saMode"><option value="auto"></option><option value="manual"></option><option value="disabled"></option></select><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
+dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-toolbar"><div id="saPeriod" class="sa-choices" role="group"></div><span id="saStatus" role="status" class="sa-detail"></span><button id="saRefresh" type="button"></button></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><div id="saMode" class="sa-choices" role="group"></div><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
 document.body.append(dialog);
 const $=id=>document.getElementById(id);
 const lang=()=> (document.documentElement.lang||"en").toLowerCase().split("-")[0];
@@ -364,7 +388,33 @@ const words={
 };
 const word=k=>words[k]?.[({de:0,en:1,fr:2,pt:3,es:4})[lang()]??1]??tr("Keine Daten","Unavailable");
 const origin=k=>["rapl","hwmon"].includes(k)?word("measured")+" · "+(k==="rapl"?"RAPL DRAM":"HWMON"):word(k);
+const periods=["1h","24h","7d","30d","90d"];
+const modes=["auto","manual","disabled"];
+function choices(id,values,initial,change){
+ const group=$(id);
+ group.value=initial;
+ for(const value of values){
+   const b=el("button");b.type="button";b.value=value;
+   b.addEventListener("click",()=>{
+     if(group.value===value||b.disabled)return;
+     group.value=value;syncChoices(id);change();
+   });
+   group.append(b);
+ }
+}
+function syncChoices(id){
+ const group=$(id);
+ for(const b of group.children){
+   const suffix=b.value.endsWith("h")?"h":"d";
+   const unit=({de:{h:"Std.",d:"T."},fr:{h:"h",d:"j"}}[lang()]||{})[suffix]||suffix;
+   b.textContent=id==="saMode"?word(b.value):b.value.slice(0,-1)+" "+unit;
+   b.setAttribute("aria-pressed",String(group.value===b.value));
+ }
+}
+choices("saPeriod",periods,"24h",load);
+choices("saMode",modes,"auto",()=>{dirty=true;editMode()});
 function editMode(){
+ syncChoices("saMode");
  const manual=$("saMode").value==="manual";
  $("saWatts").disabled=!manual;$("saWatts").required=manual;
  $("saWatts").hidden=$("saProfileLabel").hidden=!manual;
@@ -379,7 +429,7 @@ function labels(){
   $("saSave").textContent=tr("Speichern","Save");
   $("saProfileNote").textContent=word("note");
   $("saMode").setAttribute("aria-label",$("saProfileTitle").textContent);
-  for(const o of $("saMode").options)o.textContent=word(o.value);
+  syncChoices("saPeriod");
   editMode();
 }
 function severity(v,w,c){return !Number.isFinite(v)?"":v>=c?"sa-bad":v>=w?"sa-warn":""}
@@ -637,16 +687,15 @@ function renderContent(){
 }
 async function load(){
  if(busy||!dialog.open)return;busy=true;$("saRefresh").disabled=true;
+ for(const b of $("saPeriod").children)b.disabled=true;
  try{const response=await fetch("/api/system-analysis?period="+encodeURIComponent($("saPeriod").value),{cache:"no-store"});if(!response.ok)throw Error("HTTP "+response.status);data=await response.json();render()}
  catch(e){$("saStatus").textContent=tr("Messdaten nicht verfügbar: ","Telemetry unavailable: ")+e.message}
- finally{busy=false;$("saRefresh").disabled=false}
+ finally{busy=false;$("saRefresh").disabled=false;for(const b of $("saPeriod").children)b.disabled=false}
 }
 button.addEventListener("click",()=>{if(!dialog.open){dialog.showModal();load();timer=setInterval(()=>{if(!boardDialog.open&&!help.open&&["1h","24h"].includes($("saPeriod").value))load()},60000)}});
 $("saClose").addEventListener("click",()=>dialog.close());
 dialog.addEventListener("close",()=>{if(boardDialog.open)boardDialog.close();if(help.open)help.close();clearInterval(timer);timer=null;button.focus()});
 $("saRefresh").addEventListener("click",load);
-$("saPeriod").addEventListener("change",()=>{if(busy){$("saStatus").textContent=tr("Bitte aktualisieren","Please refresh");return}load()});
-$("saMode").addEventListener("change",()=>{dirty=true;editMode()});
 $("saWatts").addEventListener("input",()=>dirty=true);
 $("saProfileForm").addEventListener("submit",async e=>{e.preventDefault();const raw=$("saWatts").value.trim(),v=$("saMode").value==="manual"?Number(raw):null;if(v!==null&&(!Number.isFinite(v)||v<0||v>200))return;$("saSave").disabled=true;try{const response=await fetch("/api/system-analysis/ram-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({watts:v,automatic:$("saMode").value==="auto"})});if(!response.ok)throw Error("HTTP "+response.status);dirty=false;await load()}catch(e){$("saStatus").textContent=tr("Speichern fehlgeschlagen: ","Save failed: ")+e.message}finally{$("saSave").disabled=false}});
 new MutationObserver(()=>{labels();if(dialog.open&&data)render()}).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
