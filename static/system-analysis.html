@@ -62,6 +62,9 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 #saWatts{width:100px}
 @media(max-width:550px){.sa-grid{grid-template-columns:1fr 1fr}.sa-tile{padding:9px}.sa-value{font-size:21px}}
 #saButton,#saButton:hover,#saButton:active,#saButton:focus-visible{border:0!important;background:transparent!important;box-shadow:none!important;border-radius:0;padding:0}
+#saButton{display:inline-flex;align-items:center;justify-content:center;height:40px;color:#c8d2dc;transition:color .14s ease}
+#saButton svg{display:block}
+#saButton:hover,#saButton:focus-visible{color:#7fb2ff}
 #saButton:focus-visible{outline:2px solid #73adf3;outline-offset:2px}
 .sa-head h2{margin:0!important}
 #saClose{margin-left:auto}
@@ -125,7 +128,7 @@ if(!header || document.getElementById("saButton"))return;
 const button=document.createElement("button");
 button.id="saButton";button.type="button";button.className="icon-button";
 button.setAttribute("aria-haspopup","dialog");
-button.innerHTML='<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>';
+button.innerHTML='<svg viewBox="0 1 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>';
 header.insertBefore(button,document.getElementById("settingsButton"));
 const dialog=document.createElement("dialog");dialog.id="saDialog";
 dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-toolbar"><div id="saPeriod" class="sa-choices" role="group"></div><span id="saStatus" role="status" class="sa-detail"></span><button id="saRefresh" type="button"></button></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><div id="saMode" class="sa-choices" role="group"></div><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
