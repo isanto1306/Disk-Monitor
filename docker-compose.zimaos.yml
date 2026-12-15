@@ -93,15 +93,33 @@ x-casaos:
     en_US: Storage, SMART and disk activity monitoring for ZimaOS/Linux
     de_DE: Speicher-, SMART- und Festplattenaktivitätsüberwachung für ZimaOS/Linux
   description:
-    en_US: Self-hosted disk monitoring dashboard with SMART health, temperature, standby state, activity and RAID information.
-    de_DE: Selbst gehostetes Festplatten-Dashboard mit SMART-Zustand, Temperatur, Standby-Status, Aktivität und RAID-Informationen.
+    en_US: |
+      Self-hosted disk monitoring dashboard with SMART health, temperature, standby state, activity and RAID information.
+
+      **What's new in 0.32.107**
+
+      - Open System Analysis to review CPU, RAM, swap, I/O waits, memory and I/O pressure, FFmpeg activity, selected services and drive throughput. Samples are stored locally every minute for up to 90 days. All five time ranges refresh while the window is visible.
+      - Inspect CPU, GPU and memory modules. The motherboard info button shows BIOS, PCIe, SATA, M.2, USB, Ethernet speeds, fans and temperatures where supported. Firmware port counts can include internal connections.
+      - Review CPU package and RAM energy and estimated costs using your saved tariff. RAM power is identified as measured, estimated or manual. You can also disable it. Sensor coverage varies and values can overlap.
+      - Choose Performance test beside SMART history to measure sequential read speed. Confirmation is required because a sleeping drive will wake. The optional write test uses a temporary file on a supported single-drive volume and requires 1,152 MiB free.
+      - Includes metric explanations, fixed controls, improved scrolling, aligned SMART buttons and clearer error messages in German, English, French, Portuguese and Spanish. Invalid process names and faulty sensor readings no longer interrupt the entire sample.
+    de_DE: |
+      Selbst gehostetes Festplatten-Dashboard mit SMART-Zustand, Temperatur, Standby-Status, Aktivität und RAID-Informationen.
+
+      **Neu in Version 0.32.107**
+
+      - Die Systemanalyse zeigt CPU, RAM, Swap, I/O-Wartezeit, Speicher- und I/O-Druck, FFmpeg, ausgewählte Dienste und Laufwerksaktivität. Disk Monitor speichert jede Minute eine Messung lokal für bis zu 90 Tage. Alle fünf Zeiträume aktualisieren sich bei geöffnetem Fenster automatisch.
+      - Neue Details zu CPU, GPU und RAM-Modulen. Über das ⓘ am Mainboard siehst du je nach Hardware BIOS, PCIe, SATA, M.2, USB, LAN-Geschwindigkeiten, Lüfter und Temperaturen. Vom BIOS gemeldete Anschlüsse können intern sein.
+      - Energie und geschätzte Kosten für CPU-Paket und RAM mit dem gespeicherten Stromtarif. Die RAM-Anzeige unterscheidet Messwerte, Schätzungen und manuelle Angaben und lässt sich deaktivieren. Sensorbereiche können sich überschneiden.
+      - Der Leistungstest bei den SMART-Attributen misst die sequenzielle Lesegeschwindigkeit. Er startet erst nach Bestätigung und weckt schlafende Laufwerke auf. Der optionale Schreibtest verwendet eine temporäre Datei auf einem unterstützten Einzelvolume und benötigt 1.152 MiB freien Platz.
+      - Erklärungen zu den Messwerten, feste Bedienelemente, verbessertes Scrollen, bündige SMART-Buttons und klarere Fehlermeldungen in fünf Sprachen. Ungültige Prozessnamen und fehlerhafte Sensorwerte unterbrechen nicht mehr die gesamte Messung.
   author: isanto1306
   developer: isanto1306
   category: Utilities
   architectures:
     - amd64
-  version: "0.32.106"
-  update_at: "2026-11-28"
+  version: "0.32.107"
+  update_at: "2026-12-15"
   repo: https://github.com/isanto1306/Disk-Monitor
   support: https://github.com/isanto1306/Disk-Monitor/issues
   docs: https://github.com/isanto1306/Disk-Monitor#readme
