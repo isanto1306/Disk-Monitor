@@ -715,7 +715,9 @@ labels();
 #dmBenchResult{font-variant-numeric:tabular-nums;color:#78dfbf;font-size:16px}
 #dmBenchActions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:18px}
 #dmBenchLaunch,#dmBenchActions button{border:1px solid #395c82;border-radius:7px;background:#1d3043;color:#c1d6eb;font:600 12px system-ui;padding:8px 11px;cursor:pointer}
-#dmBenchLaunch{margin-top:8px}
+#diskDetailsBody .detail-smart-title:has(#dmBenchLaunch){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;padding-block:10px}
+#dmBenchLaunch{margin:0 0 0 auto;flex:none;white-space:nowrap}
+#dmBenchResult{overflow-wrap:anywhere}
 #dmBenchLaunch:hover,#dmBenchActions button:hover{background:#294768}
 #dmBenchActions #dmBenchStart{background:#244875;border-color:#5387c5}
 #dmBench [hidden],#dmBenchLaunch[hidden]{display:none!important}
@@ -724,27 +726,33 @@ labels();
 </style>
 <script id="disk-speed-test">
 (()=>{
- const overlay=document.getElementById("diskDetailsOverlay"),subtitle=document.getElementById("diskDetailsSubtitle");
- if(!overlay||!subtitle)return;
+ const overlay=document.getElementById("diskDetailsOverlay"),body=document.getElementById("diskDetailsBody");
+ if(!overlay||!body)return;
  const launch=document.createElement("button"),modal=document.createElement("dialog");
- launch.type="button";launch.id="dmBenchLaunch";launch.setAttribute("aria-haspopup","dialog");subtitle.after(launch);
+ launch.type="button";launch.id="dmBenchLaunch";launch.setAttribute("aria-haspopup","dialog");launch.setAttribute("aria-controls","dmBench");
  modal.id="dmBench";modal.setAttribute("aria-labelledby","dmBenchTitle");modal.setAttribute("aria-describedby","dmBenchMessage");
  modal.innerHTML='<div class="dmBenchHead"><h3 id="dmBenchTitle"></h3><button type="button" class="disk-details-close">×</button></div><section><strong id="dmBenchTarget"></strong><p id="dmBenchMessage"></p><label><input type="checkbox"><span></span></label><p id="dmBenchResult" role="status"></p><div id="dmBenchActions"><button type="button" autofocus></button><button type="button" id="dmBenchStart"></button></div></section>';
  document.body.append(modal);
  const q=s=>modal.querySelector(s),close=q(".dmBenchHead button"),cancel=q("#dmBenchActions button"),start=q("#dmBenchStart"),write=q("input"),message=q("#dmBenchMessage"),result=q("#dmBenchResult");
  const copy={
- de:["Speed-Test","Achtung: Eine schlafende Festplatte wird aufgeweckt. Der Test liest 128 MiB und kann andere Zugriffe kurz verlangsamen.","Zusätzlich 128 MiB in eine temporäre Datei schreiben. Sie wird automatisch entfernt.","Abbrechen","Test starten","Test läuft …","Lesen","Schreiben","Schließen","Schreibtest ausgelassen. Kein geeignetes einzelnes Datenvolume mit mindestens 1.152 MiB freiem Platz gefunden.","Test fehlgeschlagen oder Direktzugriff nicht unterstützt.","Laufwerk nicht eindeutig erkannt. Bitte Details neu öffnen.","Ein Test läuft bereits.","Schreibtest fehlgeschlagen oder nicht unterstützt."],
- en:["Speed test","Warning: This wakes a sleeping drive. Reading 128 MiB may briefly slow other operations.","Also write 128 MiB to an automatically removed temporary file.","Cancel","Start test","Testing …","Read","Write","Close","Write skipped. No eligible single-drive volume with at least 1,152 MiB free.","Test failed or direct I/O unsupported.","Drive identity unavailable. Reopen details.","Another test is running.","Write failed or unsupported."],
- fr:["Test de débit","Attention, le test réveille le disque en veille. La lecture de 128 Mio peut ralentir les autres accès.","Écrire aussi 128 Mio dans un fichier temporaire supprimé automatiquement.","Annuler","Démarrer","Test en cours …","Lecture","Écriture","Fermer","Écriture ignorée. Aucun volume individuel compatible avec 1 152 Mio libres.","Échec ou accès direct non pris en charge.","Disque non identifié. Rouvrez les détails.","Un test est déjà en cours.","Écriture impossible ou non prise en charge."],
- pt:["Teste de velocidade","Atenção, o teste acorda o disco em repouso. A leitura de 128 MiB pode atrasar outros acessos.","Escrever também 128 MiB num ficheiro temporário eliminado automaticamente.","Cancelar","Iniciar teste","A testar …","Leitura","Escrita","Fechar","Escrita ignorada. Sem volume individual compatível com 1 152 MiB livres.","Falha ou acesso direto não suportado.","Disco não identificado. Reabra os detalhes.","Já existe um teste em curso.","Falha na escrita ou operação não suportada."],
- es:["Prueba de velocidad","Atención, la prueba despierta el disco en reposo. Leer 128 MiB puede ralentizar otros accesos.","Escribir también 128 MiB en un archivo temporal que se elimina automáticamente.","Cancelar","Iniciar prueba","En curso …","Lectura","Escritura","Cerrar","Escritura omitida. No hay volumen individual compatible con 1 152 MiB libres.","Error o acceso directo no compatible.","Disco sin identificar. Vuelve a abrir los detalles.","Ya hay una prueba en curso.","Escritura fallida o no compatible."]
+ de:["Leistungstest","Achtung: Eine schlafende Festplatte wird aufgeweckt. Der Test liest 128 MiB und kann andere Zugriffe kurz verlangsamen.","Zusätzlich 128 MiB in eine temporäre Datei schreiben. Sie wird automatisch entfernt.","Abbrechen","Test starten","Test läuft …","Lesegeschwindigkeit","Schreibgeschwindigkeit","Schließen","Schreibtest ausgelassen. Kein geeignetes einzelnes Datenvolume mit mindestens 1.152 MiB freiem Platz gefunden.","Test fehlgeschlagen oder Direktzugriff nicht unterstützt.","Laufwerk nicht eindeutig erkannt. Bitte Details neu öffnen.","Ein Test läuft bereits.","Schreibtest fehlgeschlagen oder nicht unterstützt."],
+ en:["Performance test","Warning: This wakes a sleeping drive. Reading 128 MiB may briefly slow other operations.","Also write 128 MiB to an automatically removed temporary file.","Cancel","Start test","Testing …","Read speed","Write speed","Close","Write skipped. No eligible single-drive volume with at least 1,152 MiB free.","Test failed or direct I/O unsupported.","Drive identity unavailable. Reopen details.","Another test is running.","Write failed or unsupported."],
+ fr:["Test de performance","Attention, le test réveille le disque en veille. La lecture de 128 Mio peut ralentir les autres accès.","Écrire aussi 128 Mio dans un fichier temporaire supprimé automatiquement.","Annuler","Démarrer","Test en cours …","Vitesse de lecture","Vitesse d’écriture","Fermer","Écriture ignorée. Aucun volume individuel compatible avec 1 152 Mio libres.","Échec ou accès direct non pris en charge.","Disque non identifié. Rouvrez les détails.","Un test est déjà en cours.","Écriture impossible ou non prise en charge."],
+ pt:["Teste de desempenho","Atenção, o teste acorda o disco em repouso. A leitura de 128 MiB pode atrasar outros acessos.","Escrever também 128 MiB num ficheiro temporário eliminado automaticamente.","Cancelar","Iniciar teste","A testar …","Velocidade de leitura","Velocidade de escrita","Fechar","Escrita ignorada. Sem volume individual compatível com 1 152 MiB livres.","Falha ou acesso direto não suportado.","Disco não identificado. Reabra os detalhes.","Já existe um teste em curso.","Falha na escrita ou operação não suportada."],
+ es:["Prueba de rendimiento","Atención, la prueba despierta el disco en reposo. Leer 128 MiB puede ralentizar otros accesos.","Escribir también 128 MiB en un archivo temporal que se elimina automáticamente.","Cancelar","Iniciar prueba","En curso …","Velocidad de lectura","Velocidad de escritura","Cerrar","Escritura omitida. No hay volumen individual compatible con 1 152 MiB libres.","Error o acceso directo no compatible.","Disco sin identificar. Vuelve a abrir los detalles.","Ya hay una prueba en curso.","Escritura fallida o no compatible."]
  };
  let busy=false,target=null,t=copy.en;
  function selected(){return !state.selectedRaid&&state.disks.find(d=>d.device===state.selectedDevice)}
- function sync(){launch.hidden=!selected();launch.textContent=(copy[state.language]||copy.en)[0]}
+ const titles={de:"Lese- und Schreibgeschwindigkeit",en:"Read and write speeds",fr:"Vitesses de lecture et d’écriture",pt:"Velocidades de leitura e escrita",es:"Velocidades de lectura y escritura"};
+ function sync(){
+   const heading=body.querySelector(".detail-smart .detail-smart-title");
+   if(!heading||!selected()){launch.remove();return}
+   launch.textContent=(copy[state.language]||copy.en)[0];
+   if(launch.parentElement!==heading)heading.append(launch);
+ }
  const observer=new MutationObserver(sync);
  observer.observe(overlay,{attributes:true,attributeFilter:["class","aria-hidden"]});
- observer.observe(subtitle,{childList:true});
+ observer.observe(body,{childList:true});
  observer.observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});sync();
  function dismiss(){if(!busy)modal.close()}
  cancel.onclick=close.onclick=dismiss;
@@ -756,7 +764,7 @@ labels();
    const disk=selected();if(!disk||busy)return;
    target={device:disk.device,sequence:disk.disk_sequence};
    t=copy[state.language]||copy.en;
-   q("h3").textContent=t[0];close.setAttribute("aria-label",t[8]);
+   q("h3").textContent=titles[state.language]||titles.en;close.setAttribute("aria-label",t[8]);
    q("strong").textContent=[disk.path||disk.device,disk.model].filter(Boolean).join(" · ");
    message.textContent=t[1];q("span").textContent=t[2];result.textContent="";
    write.checked=false;write.disabled=start.disabled=start.hidden=q("label").hidden=false;
