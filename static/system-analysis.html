@@ -66,6 +66,13 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 .sa-head h2{margin:0!important}
 #saClose{margin-left:auto}
 #saDialog [hidden]{display:none!important}
+.sa-tile-head{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:-4px -4px 0 0}
+#saDialog button.sa-info{flex:0 0 24px;width:24px;height:24px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:#9eb5c9;font:600 13px/1 system-ui;position:relative}
+#saDialog button.sa-info::after{content:"";position:absolute;inset:3px;border:1.3px solid currentColor;border-radius:50%}
+#saDialog button.sa-info:is(:hover,:focus-visible,[aria-expanded=true]){color:#a9d5ff;background:#23415b}
+#saDialog button.sa-info:focus-visible{outline:2px solid #73adf3}
+.sa-explanation{border-top:1px solid #354c62;margin-top:10px;padding-top:9px;font-size:13px;line-height:1.5;color:#d7e0e8;overflow-wrap:anywhere}
+.sa-tile-head .sa-label{overflow-wrap:anywhere}
 </style>
 <script id="disk-monitor-system-analysis-script">
 (() => {
@@ -357,10 +364,82 @@ function labels(){
   editMode();
 }
 function severity(v,w,c){return !Number.isFinite(v)?"":v>=c?"sa-bad":v>=w?"sa-warn":""}
-function tile(parent,name,v,suffix,detail,bar,level="",n=2){
- const t=el("div","sa-tile");t.append(el("div","sa-label",name),el("div","sa-value "+level,unit(v,suffix,n)));
+let openMetric=null;
+const explanations={
+ cpu:[
+ "Wie viel der gesamten Rechenleistung gerade genutzt wird. 50 % bedeutet, dass die CPU im letzten Messintervall über alle Threads hinweg etwa zur Hälfte beschäftigt war.",
+ "How busy the CPU was across all threads during the last sample interval. 50% means it was busy about half the time on average.",
+ "Activité moyenne du processeur sur tous les threads pendant le dernier intervalle. À 50 %, il était occupé environ la moitié du temps.",
+ "Ocupação média do processador em todas as threads no último intervalo. 50 % significa que esteve ocupado cerca de metade do tempo.",
+ "Actividad media del procesador en todos los hilos durante el último intervalo. Un 50 % indica que estuvo ocupado aproximadamente la mitad del tiempo."],
+ ram:[
+ "Wie viel Arbeitsspeicher belegt ist. Speicher, den Linux kurzfristig freigeben kann, zählt als verfügbar. Darunter stehen belegter und gesamter nutzbarer Speicher.",
+ "Memory in use. Linux counts memory it can reclaim quickly as available. The figures below show used and total usable memory.",
+ "Mémoire utilisée. Linux considère la mémoire rapidement récupérable comme disponible. Les chiffres indiquent la mémoire utilisée et le total utilisable.",
+ "Memória em uso. O Linux considera disponível a memória que pode libertar rapidamente. Abaixo aparecem a memória usada e o total utilizável.",
+ "Memoria en uso. Linux considera disponible la memoria que puede liberar rápidamente. Debajo se indican la memoria usada y el total utilizable."],
+ package:[
+ "Durchschnittliche Leistung des Prozessorpakets in Watt, berechnet aus dem RAPL-Energiezähler. Je nach CPU können integrierte Komponenten enthalten sein. Der Wert gilt nur für einen Teil des NAS.",
+ "Average processor package power in watts from the RAPL energy counter. It may include integrated components and covers only part of the NAS.",
+ "Puissance moyenne du processeur en watts selon le compteur RAPL. Elle peut inclure des composants intégrés et ne couvre qu’une partie du NAS.",
+ "Potência média do processador em watts segundo o contador RAPL. Pode incluir componentes integrados e cobre apenas parte do NAS.",
+ "Potencia media del procesador en vatios según el contador RAPL. Puede incluir componentes integrados y solo cubre parte del NAS."],
+ ramPower:[
+ "Leistung aller RAM-Module zusammen. Unter dem Wert steht die Quelle. Eine Modellschätzung wie 2,40 W ist ein fester Richtwert und ändert sich beim Öffnen von Programmen nicht.",
+ "Power of all memory modules combined. The source appears below. A model estimate such as 2.40 W is fixed and does not change when you open apps.",
+ "Puissance de tous les modules mémoire. La source figure en dessous. Une estimation par modèle de 2,40 W reste fixe quand vous ouvrez des applications.",
+ "Potência de todos os módulos de memória. A origem aparece em baixo. Uma estimativa por modelo de 2,40 W permanece fixa ao abrir aplicações.",
+ "Potencia de todos los módulos de memoria. El origen aparece debajo. Una estimación por modelo de 2,40 W permanece fija al abrir aplicaciones."],
+ wait:[
+ "Anteil der CPU-Zeit, in der ein Prozessor untätig war, während Daten gelesen oder geschrieben wurden. Andere Kerne können dabei weiterarbeiten. Linux ermittelt diesen Wert nur näherungsweise.",
+ "Share of CPU time spent idle while reads or writes were pending. Other cores may still be working. Linux reports an approximation.",
+ "Part du temps où un processeur était inactif pendant des lectures ou écritures en attente. Les autres cœurs peuvent travailler. Linux fournit une approximation.",
+ "Tempo percentual em que um processador esteve inativo com leituras ou escritas pendentes. Outros núcleos podem trabalhar. O Linux fornece uma aproximação.",
+ "Porcentaje de tiempo en que un procesador estuvo inactivo con lecturas o escrituras pendientes. Otros núcleos pueden trabajar. Linux ofrece una aproximación."],
+ swap:[
+ "Linux kann Speicherseiten in den Swap-Bereich auslagern, etwa auf ein Laufwerk oder in komprimierten RAM. Belegter Swap allein bedeutet keinen akuten RAM-Mangel.",
+ "Linux can move memory pages to swap on a drive or in compressed RAM. Used swap alone does not mean the system is currently short of memory.",
+ "Linux peut déplacer des pages mémoire vers un disque ou de la RAM compressée. Un espace swap occupé ne suffit pas à indiquer un manque de mémoire actuel.",
+ "O Linux pode mover páginas de memória para um disco ou para RAM comprimida. O uso de swap por si só não indica falta de memória neste momento.",
+ "Linux puede mover páginas de memoria a un disco o a RAM comprimida. El uso de swap por sí solo no indica una falta de memoria actual."],
+ pressure:[
+ "Anteil der Zeit, in der alle aktiven Aufgaben gleichzeitig auf Daten warten und keine weiterarbeiten kann. Linux glättet den Zeitanteil über 60 Sekunden. 10 % entsprechen grob 6 Sekunden pro Minute. Bleibt der Wert hoch, kann das NAS träge reagieren.",
+ "Share of time when all active tasks were waiting for I/O together and none could progress. Linux smooths this over 60 seconds. 10% is roughly 6 seconds per minute. Sustained high values can slow the NAS.",
+ "Part du temps où toutes les tâches actives attendent des entrées ou sorties et aucune ne progresse. Moyenne lissée sur 60 secondes. 10 % correspondent à environ 6 secondes par minute. Une valeur élevée persistante peut ralentir le NAS.",
+ "Tempo percentual em que todas as tarefas ativas aguardam dados em simultâneo e nenhuma avança. Média suavizada de 60 segundos. 10 % equivalem a cerca de 6 segundos por minuto. Valores altos persistentes podem tornar o NAS lento.",
+ "Porcentaje de tiempo en que todas las tareas activas esperan datos a la vez y ninguna avanza. Media suavizada de 60 segundos. Un 10 % equivale a unos 6 segundos por minuto. Los valores altos sostenidos pueden ralentizar el NAS."],
+ ffmpeg:[
+ "Anzahl laufender FFmpeg-Prozesse. Medien-Apps nutzen sie zum Beispiel für Videoumwandlungen oder Vorschaubilder. Ein Prozess kann mehrere Arbeitsabläufe (Threads) parallel ausführen.",
+ "Number of running FFmpeg processes. Media apps use them to convert videos or generate previews. Each process can run several threads in parallel.",
+ "Nombre de processus FFmpeg en cours. Les applications multimédias les utilisent pour convertir des vidéos ou créer des aperçus. Chaque processus peut exécuter plusieurs threads en parallèle.",
+ "Número de processos FFmpeg em execução. As aplicações usam-nos para converter vídeos ou gerar pré-visualizações. Cada processo pode executar várias threads em paralelo.",
+ "Número de procesos FFmpeg en ejecución. Las aplicaciones los usan para convertir vídeos o generar vistas previas. Cada proceso puede ejecutar varios hilos en paralelo."]
+};
+function tile(parent,key,name,v,suffix,detail,bar,level="",n=2){
+ const t=el("div","sa-tile"),head=el("div","sa-tile-head");
+ const index=({de:0,en:1,fr:2,pt:3,es:4})[lang()]??1;
+ const info=el("button","sa-info","i"),help=el("div","sa-explanation",explanations[key][index]);
+ info.type="button";help.id="sa-help-"+key;
+ info.setAttribute("aria-label",["Erklärung zu ","About ","À propos de ","Sobre ","Sobre "][index]+name);
+ info.setAttribute("aria-controls",help.id);
+ function expand(show){
+   help.hidden=!show;info.setAttribute("aria-expanded",String(show));
+ }
+ expand(openMetric===key);
+ info.addEventListener("click",()=>{
+   if(openMetric && openMetric!==key){
+     const old=$("sa-help-"+openMetric);
+     if(old){old.hidden=true;old.parentElement.querySelector(".sa-info").setAttribute("aria-expanded","false")}
+   }
+   openMetric=openMetric===key?null:key;expand(openMetric===key);
+ });
+ info.addEventListener("keydown",event=>{
+   if(event.key==="Escape"&&!help.hidden){event.preventDefault();event.stopPropagation();openMetric=null;expand(false)}
+ });
+ head.append(el("div","sa-label",name),info);
+ t.append(head,el("div","sa-value "+level,unit(v,suffix,n)));
  if(Number.isFinite(bar)){const track=el("div","sa-bar"),fill=el("div","sa-fill "+level);fill.style.width=Math.max(0,Math.min(100,bar))+"%";track.append(fill);t.append(track)}
- t.append(el("div","sa-detail",detail||""));parent.append(t);
+ t.append(el("div","sa-detail",detail||""),help);parent.append(t);
 }
 function chart(p,points,series,yMax){
  if(points.length<2){p.append(el("div","sa-note",tr("Noch nicht genügend Messwerte.","Not enough samples yet.")));return}
@@ -403,15 +482,15 @@ function renderContent(){
  const status=new Date(r.ts*1000).toLocaleString(locale());$("saStatus").textContent=status+" · "+data.count+" "+tr("Messungen","samples")+(Date.now()/1000-r.ts>180?" · "+tr("Veraltet","Stale"):"");
  const avg=(k,u)=>tr("Ø ","Avg ")+unit(stats[k]?.avg,u)+" · "+tr("Max ","Max ")+unit(stats[k]?.max,u);
  const grid=el("div","sa-grid");root.append(grid);
- tile(grid,tr("CPU-Auslastung","CPU usage"),r.cpu,"%",avg("cpu","%"),r.cpu,severity(r.cpu,75,90));
- tile(grid,tr("RAM-Auslastung","RAM usage"),r.ram_pct,"%",unit(r.ram_gib,"GiB")+" / "+unit(r.ram_total,"GiB"),r.ram_pct,severity(r.ram_pct,80,95));
- tile(grid,tr("CPU-Package","CPU package"),r.package_w,"W",tr("RAPL-Sensor · unvalidiert","RAPL sensor · unvalidated")+" · "+avg("package_w","W"),null);
- tile(grid,tr("RAM-Leistung","RAM power"),r.ram_w,"W",origin(r.ram_source),null);
- tile(grid,tr("I/O-Wartezeit","I/O wait"),r.iowait,"%",avg("iowait","%"),r.iowait,severity(r.iowait,10,30));
+ tile(grid,"cpu",tr("CPU-Auslastung","CPU usage"),r.cpu,"%",avg("cpu","%"),r.cpu,severity(r.cpu,75,90));
+ tile(grid,"ram",tr("RAM-Auslastung","RAM usage"),r.ram_pct,"%",unit(r.ram_gib,"GiB")+" / "+unit(r.ram_total,"GiB"),r.ram_pct,severity(r.ram_pct,80,95));
+ tile(grid,"package",tr("CPU-Package","CPU package"),r.package_w,"W",tr("RAPL-Sensor · unvalidiert","RAPL sensor · unvalidated")+" · "+avg("package_w","W"),null);
+ tile(grid,"ramPower",tr("RAM-Leistung","RAM power"),r.ram_w,"W",origin(r.ram_source),null);
+ tile(grid,"wait",tr("I/O-Wartezeit","I/O wait"),r.iowait,"%",avg("iowait","%"),r.iowait,severity(r.iowait,10,30));
  const swap=r.swap_total?100*r.swap_gib/r.swap_total:0;
- tile(grid,"Swap",r.swap_gib,"GiB",unit(r.swap_total,"GiB")+" "+tr("Gesamt","total"),swap,severity(swap,70,90));
- tile(grid,tr("I/O-Druck (full)","I/O pressure (full)"),r.io_pressure,"%",avg("io_pressure","%"),r.io_pressure,severity(r.io_pressure,10,30));
- tile(grid,"FFmpeg",r.ffmpeg,tr("Prozesse","processes"),tr("Threads: ","Threads: ")+r.ffmpeg_threads+" · "+tr("Max ","Max ")+fmt(stats.ffmpeg?.max,0),null,severity(r.ffmpeg,10,25),0);
+ tile(grid,"swap","Swap",r.swap_gib,"GiB",unit(r.swap_total,"GiB")+" "+tr("Gesamt","total"),swap,severity(swap,70,90));
+ tile(grid,"pressure",tr("I/O-Druck (full)","I/O pressure (full)"),r.io_pressure,"%",avg("io_pressure","%"),r.io_pressure,severity(r.io_pressure,10,30));
+ tile(grid,"ffmpeg","FFmpeg",r.ffmpeg,tr("Prozesse","processes"),tr("Threads: ","Threads: ")+r.ffmpeg_threads+" · "+tr("Max ","Max ")+fmt(stats.ffmpeg?.max,0),null,severity(r.ffmpeg,10,25),0);
  const health=panel(root,tr("Automatische Systembewertung","Automatic system assessment"));
  const checks=[[tr("CPU","CPU"),stats.cpu?.avg,stats.cpu?.max,75,90],[tr("RAM","RAM"),stats.ram_pct?.avg,stats.ram_pct?.max,80,95],[tr("I/O-Wartezeit","I/O wait"),stats.iowait?.avg,stats.iowait?.max,10,30],[tr("I/O-Druck","I/O pressure"),stats.io_pressure?.avg,stats.io_pressure?.max,10,30],[tr("Speicherdruck","Memory pressure"),stats.memory_pressure?.avg,stats.memory_pressure?.max,1,10],[tr("FFmpeg-Prozesse","FFmpeg processes"),stats.ffmpeg?.avg,stats.ffmpeg?.max,10,25]];
  for(const [name,a,m,w,c] of checks){const level=severity(m,w,c);const line=el("div","sa-line");line.append(el("span","",name+" · Ø "+fmt(a)+" / "+tr("Max ","Max ")+fmt(m)),el("span",level,!Number.isFinite(m)?tr("Keine Daten","Unavailable"):level==="sa-bad"?tr("Kritische Spitze","Critical peak"):level?tr("Erhöhte Spitze","Elevated peak"):tr("Unauffällig","Normal")));health.append(line)}
@@ -466,7 +545,7 @@ async function load(){
 }
 button.addEventListener("click",()=>{if(!dialog.open){dialog.showModal();load();timer=setInterval(()=>{if(["1h","24h"].includes($("saPeriod").value))load()},60000)}});
 $("saClose").addEventListener("click",()=>dialog.close());
-dialog.addEventListener("close",()=>{clearInterval(timer);timer=null;button.focus()});
+dialog.addEventListener("close",()=>{openMetric=null;clearInterval(timer);timer=null;button.focus()});
 $("saRefresh").addEventListener("click",load);
 $("saPeriod").addEventListener("change",()=>{if(busy){$("saStatus").textContent=tr("Bitte aktualisieren","Please refresh");return}load()});
 $("saMode").addEventListener("change",()=>{dirty=true;editMode()});
