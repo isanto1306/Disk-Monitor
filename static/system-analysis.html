@@ -1,0 +1,139 @@
+<style id="disk-monitor-system-analysis">
+#saDialog{width:min(1120px,96vw);max-height:92vh;overflow:auto;box-sizing:border-box;border:1px solid #57616c;border-radius:16px;padding:20px;background:#171d25;color:#e8edf2;box-shadow:0 12px 40px #0007;font:14px system-ui,sans-serif}
+#saDialog::backdrop{background:#0009}
+#saDialog *{box-sizing:border-box}
+#saDialog button,#saDialog select,#saDialog input{font:inherit;border:1px solid #586474;border-radius:7px;background:#242e3a;color:inherit;padding:8px 10px}
+#saDialog button{cursor:pointer}
+#saDialog button:disabled{opacity:.5;cursor:default}
+#saDialog h2,#saDialog h3{margin:0 0 12px}
+#saDialog h3{font-size:15px}
+.sa-head,.sa-toolbar,.sa-line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.sa-toolbar{margin:14px 0}
+.sa-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+.sa-tile,.sa-panel{background:#202934;border:1px solid #43505e;border-radius:10px;padding:13px;min-width:0}
+.sa-panel{margin-top:12px}
+.sa-label,.sa-detail{color:#aab8c8;font-size:12px}
+.sa-value{font-size:26px;font-weight:650;margin:6px 0;font-variant-numeric:tabular-nums}
+.sa-bar{height:8px;border-radius:5px;background:#394452;overflow:hidden;margin:8px 0}
+.sa-fill{height:100%;background:#48bc87;border-radius:5px}
+.sa-warn{color:#f5bb64!important}.sa-bad{color:#ff8989!important}
+.sa-fill.sa-warn{background:#d59a45}.sa-fill.sa-bad{background:#d95c66}
+.sa-tablewrap{overflow:auto}
+#saDialog table{width:100%;border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums}
+#saDialog th,#saDialog td{padding:9px 8px;text-align:right;border-bottom:1px solid #3c4653}
+#saDialog th:first-child,#saDialog td:first-child{text-align:left}
+#saDialog th{font-weight:500;color:#aab8c8}
+#saDialog svg{display:block;width:100%;height:auto;max-height:220px}
+.sa-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12px}
+.sa-note{font-size:12px;color:#aab8c8;line-height:1.55;margin:10px 0}
+#saProfileForm{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+#saWatts{width:100px}
+@media(max-width:550px){#saDialog{padding:12px}.sa-grid{grid-template-columns:1fr 1fr}.sa-tile{padding:9px}.sa-value{font-size:21px}}
+</style>
+<script id="disk-monitor-system-analysis-script">
+(() => {
+"use strict";
+const header=document.querySelector(".header-right");
+if(!header || document.getElementById("saButton"))return;
+const button=document.createElement("button");
+button.id="saButton";button.type="button";button.className="icon-button";
+button.setAttribute("aria-haspopup","dialog");
+button.innerHTML='<svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>';
+header.insertBefore(button,document.getElementById("settingsButton"));
+const dialog=document.createElement("dialog");dialog.id="saDialog";
+dialog.innerHTML='<div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" type="button">✕</button></div><div class="sa-detail" id="saHardware"></div><div class="sa-toolbar"><select id="saPeriod" aria-label="Period"><option value="1h">1 h</option><option value="24h" selected>24 h</option><option value="7d">7 d</option><option value="30d">30 d</option><option value="90d">90 d</option></select><span id="saStatus" role="status" class="sa-detail"></span><button id="saRefresh" type="button"></button></div><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section>';
+document.body.append(dialog);
+const $=id=>document.getElementById(id);
+const de=()=>document.documentElement.lang.toLowerCase().startsWith("de");
+const tr=(a,b)=>de()?a:b;
+const fmt=(v,n=2)=>Number.isFinite(v)?new Intl.NumberFormat(de()?"de-DE":"en-US",{minimumFractionDigits:n,maximumFractionDigits:n}).format(v):"—";
+const unit=(v,u,n=2)=>Number.isFinite(v)?fmt(v,n)+" "+u:"—";
+const el=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n};
+const panel=(parent,title)=>{const p=el("section","sa-panel");p.append(el("h3","",title));parent.append(p);return p};
+const table=(p,heads,rows)=>{const wrap=el("div","sa-tablewrap"),t=el("table"),thead=el("thead"),h=el("tr"),body=el("tbody");heads.forEach(x=>h.append(el("th","",x)));thead.append(h);rows.forEach(r=>{const line=el("tr");r.forEach(x=>line.append(el("td","",x)));body.append(line)});t.append(thead,body);wrap.append(t);p.append(wrap)};
+let data=null, busy=false, timer=null, dirty=false;
+function labels(){
+  button.title=tr("Systemanalyse","System analysis");button.setAttribute("aria-label",button.title);
+  $("saTitle").textContent=button.title;$("saRefresh").textContent=tr("Aktualisieren","Refresh");
+  $("saClose").setAttribute("aria-label",tr("Schließen","Close"));
+  $("saProfileTitle").textContent=tr("RAM-Energieprofil","RAM energy profile");
+  $("saProfileLabel").textContent=tr("Geschätzte Gesamtleistung (W)","Estimated total power (W)");
+  $("saSave").textContent=tr("Speichern","Save");
+  $("saProfileNote").textContent=tr("Keine direkte RAM-Energiemessung. Fester, änderbarer Modellwert für alle Module; unabhängig von belegten GiB. Leeres Feld deaktiviert die Schätzung. Änderungen gelten nur für neue Messungen.","No direct RAM energy measurement. Fixed, editable model value for all modules; independent of occupied GiB. Leave blank to disable. Changes apply only to new samples.");
+}
+function severity(v,w,c){return !Number.isFinite(v)?"":v>=c?"sa-bad":v>=w?"sa-warn":""}
+function tile(parent,name,v,suffix,detail,bar,level="",n=2){
+ const t=el("div","sa-tile");t.append(el("div","sa-label",name),el("div","sa-value "+level,unit(v,suffix,n)));
+ if(Number.isFinite(bar)){const track=el("div","sa-bar"),fill=el("div","sa-fill "+level);fill.style.width=Math.max(0,Math.min(100,bar))+"%";track.append(fill);t.append(track)}
+ t.append(el("div","sa-detail",detail||""));parent.append(t);
+}
+function chart(p,points,series,yMax){
+ if(points.length<2){p.append(el("div","sa-note",tr("Noch nicht genügend Messwerte.","Not enough samples yet.")));return}
+ const ns="http://www.w3.org/2000/svg", s=document.createElementNS(ns,"svg");s.setAttribute("viewBox","0 0 800 190");s.setAttribute("role","img");s.setAttribute("aria-label",series.map(x=>x[1]).join(", "));
+ const svg=(tag,attrs,text)=>{const e=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));if(text!==undefined)e.textContent=text;s.append(e);return e};
+ const start=points[0].ts,end=points.at(-1).ts, max=yMax||Math.max(1,...points.flatMap(r=>series.map(x=>Number.isFinite(r[x[0]])?r[x[0]]:0)))*1.1;
+ for(let i=0;i<=4;i++){const y=12+i*37;svg("line",{x1:45,x2:790,y1:y,y2:y,stroke:"#475363","stroke-width":.6});svg("text",{x:40,y:y+4,fill:"#aab8c8","font-size":10,"text-anchor":"end"},fmt(max*(1-i/4),0))}
+ for(const [key,name,color] of series){let path="",gap=true;for(const r of points){if(!Number.isFinite(r[key])){gap=true;continue}const x=45+745*(r.ts-start)/Math.max(1,end-start),y=160-148*r[key]/max;path+=(gap?"M":"L")+x.toFixed(2)+" "+y.toFixed(2)+" ";gap=false}svg("path",{d:path,stroke:color,fill:"none","stroke-width":1.6})}
+ [start,end].forEach((t,i)=>svg("text",{x:i?790:45,y:180,fill:"#aab8c8","font-size":11,"text-anchor":i?"end":"start"},new Date(t*1000).toLocaleString(de()?"de-DE":"en-GB",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit"})));
+ p.append(s);const l=el("div","sa-legend");series.forEach(x=>{const a=el("span","",x[1]);a.style.color=x[2];l.append(a)});p.append(l);
+}
+function render(){
+ labels();if(!data)return;
+ const root=$("saContent");root.replaceChildren();
+ const r=data.latest,stats=data.summary||{},hw=data.hardware||{},mods=hw.modules||[];
+ $("saHardware").textContent=[hw.cpu,mods.length?mods.length+" × "+mods[0].Size+" "+mods[0].Type+" · "+(mods[0]["Part Number"]||""):""].filter(Boolean).join(" | ");
+ if(!dirty)$("saWatts").value=data.profile.watts??"";
+ if(!r){root.append(el("p","sa-note",tr("Messung wird aufgebaut. Der erste CPU-Durchschnitt erscheint nach etwa einer Minute.","Collecting samples. The first CPU average appears after about a minute.")));return}
+ const status=new Date(r.ts*1000).toLocaleString();$("saStatus").textContent=status+" · "+data.count+" "+tr("Messungen","samples")+(Date.now()/1000-r.ts>180?" · "+tr("Veraltet","Stale"):"");
+ const avg=(k,u)=>tr("Ø ","Avg ")+unit(stats[k]?.avg,u)+" · Max "+unit(stats[k]?.max,u);
+ const grid=el("div","sa-grid");root.append(grid);
+ tile(grid,tr("CPU-Auslastung","CPU usage"),r.cpu,"%",avg("cpu","%"),r.cpu,severity(r.cpu,75,90));
+ tile(grid,tr("RAM-Auslastung","RAM usage"),r.ram_pct,"%",unit(r.ram_gib,"GiB")+" / "+unit(r.ram_total,"GiB"),r.ram_pct,severity(r.ram_pct,80,95));
+ tile(grid,tr("CPU-Package","CPU package"),r.package_w,"W",tr("RAPL-Sensor · unvalidiert","RAPL sensor · unvalidated")+" · "+avg("package_w","W"),null);
+ tile(grid,tr("RAM-Leistung","RAM power"),r.ram_w,"W",tr("Verbrauch geschätzt","Estimated consumption")+" · "+avg("ram_w","W"),null);
+ tile(grid,tr("I/O-Wartezeit","I/O wait"),r.iowait,"%",avg("iowait","%"),r.iowait,severity(r.iowait,10,30));
+ const swap=r.swap_total?100*r.swap_gib/r.swap_total:0;
+ tile(grid,"Swap",r.swap_gib,"GiB",unit(r.swap_total,"GiB")+" "+tr("Gesamt","total"),swap,severity(swap,70,90));
+ tile(grid,tr("I/O-Druck (full)","I/O pressure (full)"),r.io_pressure,"%",avg("io_pressure","%"),r.io_pressure,severity(r.io_pressure,10,30));
+ tile(grid,"FFmpeg",r.ffmpeg,tr("Prozesse","processes"),tr("Threads: ","Threads: ")+r.ffmpeg_threads+" · Max "+fmt(stats.ffmpeg?.max,0),null,severity(r.ffmpeg,10,25),0);
+ const health=panel(root,tr("Automatische Systembewertung","Automatic system assessment"));
+ const checks=[[tr("CPU","CPU"),stats.cpu?.avg,stats.cpu?.max,75,90],[tr("RAM","RAM"),stats.ram_pct?.avg,stats.ram_pct?.max,80,95],[tr("I/O-Wartezeit","I/O wait"),stats.iowait?.avg,stats.iowait?.max,10,30],[tr("I/O-Druck","I/O pressure"),stats.io_pressure?.avg,stats.io_pressure?.max,10,30],[tr("Speicherdruck","Memory pressure"),stats.memory_pressure?.avg,stats.memory_pressure?.max,1,10],[tr("FFmpeg-Prozesse","FFmpeg processes"),stats.ffmpeg?.avg,stats.ffmpeg?.max,10,25]];
+ for(const [name,a,m,w,c] of checks){const level=severity(m,w,c);const line=el("div","sa-line");line.append(el("span","",name+" · Ø "+fmt(a)+" / Max "+fmt(m)),el("span",level,!Number.isFinite(m)?tr("Keine Daten","Unavailable"):level==="sa-bad"?tr("Kritische Spitze","Critical peak"):level?tr("Erhöhte Spitze","Elevated peak"):tr("Unauffällig","Normal")));health.append(line)}
+ health.append(el("p","sa-note",tr("Schwellenwerte sind Diagnosehinweise für den gewählten Zeitraum, kein Nachweis eines Defekts. FFmpeg wird systemweit gezählt.","Thresholds are diagnostic hints for the selected period, not proof of failure. FFmpeg is counted system-wide.")));
+ const trend=panel(root,tr("Ressourcenverlauf (%)","Resource history (%)"));
+ chart(trend,data.history,[["cpu","CPU","#62ce9a"],["ram_pct","RAM","#73adf3"],["iowait","I/O Wait","#f0b765"],["io_pressure","I/O Pressure","#ee8696"]],100);
+ const power=panel(root,tr("Leistungsaufnahme (W)","Power (W)"));
+ chart(power,data.history,[["package_w",tr("CPU-Package (RAPL)","CPU package (RAPL)"),"#73adf3"],["ram_w",tr("RAM (geschätzt)","RAM (estimated)"),"#f0b765"]]);
+ const energy=panel(root,tr("Energie im gewählten Zeitraum","Energy in selected period"));
+ const price=data.tariff?.price_per_kwh,currency=data.tariff?.currency||"EUR";
+ function cost(wh){if(!Number.isFinite(wh)||!Number.isFinite(price))return "—";try{return "≈ "+new Intl.NumberFormat(de()?"de-DE":"en-US",{style:"currency",currency}).format(wh/1000*price)}catch(_){return "—"}}
+ table(energy,[tr("Komponente","Component"),"Wh","kWh",tr("Kosten","Cost")],[[tr("CPU-Package (RAPL, unvalidiert)","CPU package (RAPL, unvalidated)"),fmt(data.totals.package_wh),fmt(Number.isFinite(data.totals.package_wh)?data.totals.package_wh/1000:null,4),cost(data.totals.package_wh)],[tr("RAM (geschätzt)","RAM (estimated)"),fmt(data.totals.ram_wh),fmt(Number.isFinite(data.totals.ram_wh)?data.totals.ram_wh/1000:null,4),cost(data.totals.ram_wh)]]);
+ energy.append(el("p","sa-note",tr("Nur erfasste Intervalle, keine Hochrechnung. Kein Gesamtverbrauch des NAS; Sensorbereiche können sich überschneiden. RAPL und Zenpower können abweichen.","Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.")+" · "+unit(data.coverage_seconds/3600,"h")));
+ const svc=panel(root,tr("Systemdienste","System services"));
+ table(svc,[tr("Dienst","Service"),"CPU %","Ø CPU %","Max CPU %","RAM MiB","Max RAM MiB","Swap MiB"],Object.entries(data.services||{}).map(([k,v])=>{const x=r.services?.[k]||{}, mib=z=>Number.isFinite(z)?fmt(z/1048576,1):"—";return [k,fmt(x.cpu,3),fmt(v.cpu?.avg,3),fmt(v.cpu?.max,3),mib(x.ram),mib(v.ram?.max),mib(x.swap)]}));
+ svc.append(el("p","sa-note",tr("Fehlende Werte: Host-cgroup nicht verfügbar. RAM enthält ggf. Dateicache.","Missing values: host cgroup unavailable. RAM can include file cache.")));
+ const ff=panel(root,tr("FFmpeg-Zuordnung (aktuell)","FFmpeg ownership (current)"));
+ table(ff,[tr("Gruppe","Group"),tr("Prozesse","Processes")],Object.entries(r.ffmpeg_groups||{}).map(([k,v])=>[k,String(v)]));
+ const disks=panel(root,tr("Datenträger-I/O (aktuell)","Disk I/O (current)"));
+ table(disks,[tr("Laufwerk","Disk"),tr("Lesen MiB/s","Read MiB/s"),tr("Schreiben MiB/s","Write MiB/s"),tr("Aktiv %","Busy %"),"Await ms",tr("Warteschlange","Queue")],Object.entries(r.disks||{}).map(([k,v])=>[k,fmt(v.read_mib_s),fmt(v.write_mib_s),fmt(v.busy_pct),fmt(v.await_ms),fmt(v.queue)]));
+ disks.append(el("p","sa-note",tr("Kernel-Zähler, keine SMART-Abfragen. RAID und Mitgliedslaufwerke nicht addieren.","Kernel counters, no SMART requests. Do not add RAID and member drives.")));
+ const sensors=panel(root,tr("Hardware-Sensoren (Momentaufnahme)","Hardware sensors (snapshot)"));
+ table(sensors,[tr("Sensor","Sensor"),tr("Wert","Value")],Object.entries(r.sensors||{}).map(([k,v])=>[k,unit(v,k.endsWith("°C")?"°C":"W")]));
+}
+async function load(){
+ if(busy||!dialog.open)return;busy=true;$("saRefresh").disabled=true;
+ try{const response=await fetch("/api/system-analysis?period="+encodeURIComponent($("saPeriod").value),{cache:"no-store"});if(!response.ok)throw Error("HTTP "+response.status);data=await response.json();render()}
+ catch(e){$("saStatus").textContent=tr("Messdaten nicht verfügbar: ","Telemetry unavailable: ")+e.message}
+ finally{busy=false;$("saRefresh").disabled=false}
+}
+button.addEventListener("click",()=>{if(!dialog.open){dialog.showModal();load();timer=setInterval(load,60000)}});
+$("saClose").addEventListener("click",()=>dialog.close());
+dialog.addEventListener("close",()=>{clearInterval(timer);timer=null;button.focus()});
+$("saRefresh").addEventListener("click",load);
+$("saPeriod").addEventListener("change",()=>{if(busy){$("saStatus").textContent=tr("Bitte aktualisieren","Please refresh");return}load()});
+$("saWatts").addEventListener("input",()=>dirty=true);
+$("saProfileForm").addEventListener("submit",async e=>{e.preventDefault();const raw=$("saWatts").value.trim(),v=raw===""?null:Number(raw);if(v!==null&&(!Number.isFinite(v)||v<0||v>200))return;$("saSave").disabled=true;try{const response=await fetch("/api/system-analysis/ram-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({watts:v})});if(!response.ok)throw Error("HTTP "+response.status);dirty=false;await load()}catch(e){$("saStatus").textContent=tr("Speichern fehlgeschlagen: ","Save failed: ")+e.message}finally{$("saSave").disabled=false}});
+new MutationObserver(()=>{labels();if(dialog.open&&data)render()}).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+labels();
+})();
+</script>
