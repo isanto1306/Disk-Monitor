@@ -712,7 +712,9 @@ function autoRefresh(){
 }
 button.addEventListener("click",()=>{
  if(dialog.open)return;
- dialog.showModal();load();
+ dialog.showModal();
+ $("saScroll").scrollTop=0;
+ load();
  timer=setInterval(autoRefresh,60000);
 });
 document.addEventListener("visibilitychange",autoRefresh);
