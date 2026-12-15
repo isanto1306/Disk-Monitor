@@ -24,7 +24,7 @@ CPU package energy is derived from available RAPL counters and should be validat
 The current image is published automatically to GitHub Container Registry:
 
 ```text
-ghcr.io/isanto1306/disk-monitor:latest
+ghcr.io/isanto1306/disk-monitor:beta
 ```
 
 ## Features
