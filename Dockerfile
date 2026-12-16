@@ -24,10 +24,11 @@ COPY app/entrypoint_header_stable.py /app/entrypoint_header_stable.py
 COPY app/email_notifications.py /app/email_notifications.py
 COPY app/benchmark.py /app/benchmark.py
 COPY app/board_info.py /app/board_info.py
+COPY app/io_activity.py /app/io_activity.py
 COPY app/system_analysis.py /app/system_analysis.py
 COPY app/power_profiles.json /app/power_profiles.json
 COPY static/ /app/static/
-RUN python -m py_compile /app/benchmark.py /app/board_info.py /app/main.py /app/entrypoint.py /app/entrypoint_header_stable.py /app/email_notifications.py /app/system_analysis.py
+RUN python -m py_compile /app/io_activity.py /app/benchmark.py /app/board_info.py /app/main.py /app/entrypoint.py /app/entrypoint_header_stable.py /app/email_notifications.py /app/system_analysis.py
 RUN mkdir -p /app/cache
 
 EXPOSE 8999

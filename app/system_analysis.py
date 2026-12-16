@@ -1,4 +1,9 @@
 """Read-only host telemetry, independent of SMART/standby polling."""
+if __package__:
+    from . import io_activity
+else:
+    import io_activity
+
 import json
 import logging
 import math
@@ -472,6 +477,10 @@ def sample():
             if diff >= 0:
                 cpu = 100*diff/1e6/dt/max(1, len([x for x in fields if re.match(r"^cpu\d+ ",x)]))
         row["services"][name] = {**{k:info[k] for k in ("ram","peak","anon","file","swap")}, "cpu": cpu}
+    try:
+        row["activity"] = io_activity.collect(PROC, SYS, current, prev, row)
+    except (OSError, ValueError, RuntimeError, OverflowError):
+        LOGGER.warning("I/O attribution unavailable", exc_info=True)
     return row
 
 
@@ -564,6 +573,7 @@ def install(app, require_auth):
         cutoff = time.time() - RANGES[period]
         # Stream records to keep RAM bounded even for a 90-day history.
         points, batch = [], []
+        activity = io_activity.Summary()
         ram_sources = {}
         totals = {"package_wh": None, "ram_wh": None}
         stats, svc = {}, {name: {} for name in SERVICES}
@@ -604,6 +614,7 @@ def install(app, require_auth):
                 # Pre-source RAM readings cannot be attributed reliably.
                 if row.get("ram_source") in (None, "legacy"):
                     row["ram_w"] = row["ram_wh"] = None
+                activity.add(row)
                 latest = row
                 if start is None:
                     start = row["ts"]
@@ -632,7 +643,7 @@ def install(app, require_auth):
         if not problem and STARTED is not None and time.monotonic() - STARTED > 180:
             if latest is None or time.time()-latest["ts"] > 180:
                 problem = "staleError"
-        return {"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
+        return {"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
                 "count":count,"start":start,"summary":finish(stats),
                 "history":points,"ram_sources":ram_sources,"totals":totals,"services":{k:finish(v) for k,v in svc.items()},
                 "tariff":tariff,"coverage_seconds":coverage}
