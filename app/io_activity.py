@@ -99,6 +99,7 @@ def delta(pair, old):
 
 def tasks(proc, previous, paths):
     counters, leaders, active, stalled = {}, {}, [], []
+    candidates = {}
     for pid in proc.iterdir():
         if not pid.name.isdecimal():
             continue
@@ -111,9 +112,17 @@ def tasks(proc, previous, paths):
         path = owner(read(pid/"cgroup"))
         if path:
             paths.add(path)
-            if DOCKER.fullmatch(path.split("/")[-1]) and comm.lower().startswith(
-                    ("plex media serv","embyserver","tdarr","jellyfin","transmission","qbittorrent")):
-                leaders.setdefault(label(path),comm)
+            if DOCKER.fullmatch(path.split("/")[-1]) and comm:
+                lower = comm.lower()
+                if lower not in ("init","tini","docker-init","s6-svscan","s6-supervise",
+                                 "s6-linux-init-s","sh","bash","sleep","dumb-init","cat"):
+                    known = lower.startswith(("plex media serv","embyserver","tdarr",
+                                              "jellyfin","transmission","qbittorrent"))
+                    rank = (not known, int(fields[19]) if fields[19].isdigit() else 0, int(pid.name))
+                    group = label(path)
+                    if group not in candidates or rank < candidates[group]:
+                        candidates[group] = rank
+                        leaders[group] = comm
         key = (pid.name,fields[19],path)
         if fields[0]=="D":
             stalled.append([comm,pid.name,label(path)])
@@ -173,10 +182,11 @@ def collect(proc, sys, current, previous, row):
             "event":event,"ready":"io_groups" in prev,"blocked":count}
     if event:
         data.update(top=top,waiting=blocked)
-    data["hints"] = {name:hints[name] for name in {x[1] for x in changes} if name in hints}
     used = {x[1] for x in changes}
     if event:
         used.update(x[2] for x in top+blocked)
+    data["hints"] = {k:hints[k] for k in used if k in hints}
+    current["container_hints"] = hints
     names = container_names()
     data["names"] = {k:names[k] for k in used if k in names}
     return data

@@ -643,6 +643,8 @@ def install(app, require_auth):
         if not problem and STARTED is not None and time.monotonic() - STARTED > 180:
             if latest is None or time.time()-latest["ts"] > 180:
                 problem = "staleError"
+        if PREV:
+            activity.hints.update(PREV.get("container_hints", {}))
         return {"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
                 "count":count,"start":start,"summary":finish(stats),
                 "history":points,"ram_sources":ram_sources,"totals":totals,"services":{k:finish(v) for k,v in svc.items()},

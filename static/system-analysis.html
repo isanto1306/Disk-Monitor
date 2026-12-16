@@ -344,7 +344,7 @@ const fmt=(v,n=2)=>Number.isFinite(v)?new Intl.NumberFormat(locale(),{minimumFra
 const unit=(v,u,n=2)=>Number.isFinite(v)?fmt(v,n)+" "+u:"—";
 const el=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n};
 const panel=(parent,title)=>{const p=el("section","sa-panel");p.append(el("h3","",title));parent.append(p);return p};
-const table=(p,heads,rows)=>{const wrap=el("div","sa-tablewrap"),t=el("table"),thead=el("thead"),h=el("tr"),body=el("tbody");heads.forEach(x=>h.append(el("th","",x)));thead.append(h);rows.forEach(r=>{const line=el("tr");r.forEach(x=>line.append(el("td","",x)));body.append(line)});t.append(thead,body);wrap.append(t);p.append(wrap)};
+const table=(p,heads,rows)=>{const wrap=el("div","sa-tablewrap"),t=el("table"),thead=el("thead"),h=el("tr"),body=el("tbody");heads.forEach(x=>h.append(el("th","",x)));thead.append(h);rows.forEach(r=>{const line=el("tr");r.forEach(x=>{const cell=el("td","",x?.ioTitle?x.value:x);if(x?.ioTitle)cell.title=x.ioTitle;line.append(cell)});body.append(line)});t.append(thead,body);wrap.append(t);p.append(wrap)};
 let data=null, busy=false, timer=null, dirty=false;
 const words={
  sampleError:["Messung fehlgeschlagen. Zugriff auf /host/proc und Containerprotokoll prüfen.","Sampling failed. Check /host/proc access and the container log.","Échec de la mesure. Vérifiez l’accès à /host/proc et le journal du conteneur.","Falha na leitura. Verifique o acesso a /host/proc e o registo do contentor.","Error de medición. Comprueba el acceso a /host/proc y el registro del contenedor."],
@@ -631,7 +631,12 @@ function renderActivity(root,a,last){
  const p=panel(root,t("I/O nach Dienst und Laufwerk","I/O by service and drive","E/S par service et disque","E/S por serviço e disco","E/S por servicio y disco"));
  const note=(box,s)=>box.append(el("p","sa-note",s));
  const heads=[t("Laufwerk","Drive","Disque","Disco","Disco"),t("Dienst","Service","Service","Serviço","Servicio"),t("Gelesen","Read","Lecture","Leitura","Lectura"),t("Geschrieben","Written","Écriture","Escrita","Escritura")];
- const name=k=>a.names?.[k]?a.names[k]+" · "+k:a.hints[k]?a.hints[k]+" · "+k:k;
+ const name=k=>{
+  if(!/^(Docker|Podman) [a-f0-9]{12}$/.test(k))return k;
+  const engine=k.split(" ")[0],hint=a.hints?.[k];
+  const fallback=hint?t("Prozess","Process","Processus","Processo","Proceso")+" · "+hint:t("Name unbekannt","Unknown name","Nom inconnu","Nome desconhecido","Nombre desconocido");
+  return {value:engine+" · "+(a.names?.[k]||fallback),ioTitle:k};
+ };
  const rows=list=>list.map(([d,k,r,w])=>[d,name(k),bytes(r),bytes(w)]);
  function choose(box,title,items,value,change){
   const field=el("label","sa-note",title+" "),s=el("select");s.style.maxWidth="100%";
