@@ -1,6 +1,50 @@
 """Minute deltas from host kernel counters. Never open files on monitored drives."""
 import re
 
+import http.client
+import json
+import socket
+from pathlib import Path
+
+NAME_FILE = Path("/app/cache/docker-names.txt")
+SOCKET = Path("/var/run/docker.sock")
+
+
+class DockerList(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(1)
+        self.sock.connect(str(SOCKET))
+
+
+def container_names():
+    pairs = []
+    raw = read(NAME_FILE)
+    if raw:
+        pairs.extend(line.split() for line in raw.splitlines())
+    if SOCKET.is_socket():
+        client = DockerList("localhost")
+        try:
+            client.request("GET", "/containers/json?all=1")
+            response = client.getresponse()
+            if response.status == 200:
+                for item in json.loads(response.read(8388608)):
+                    if isinstance(item, dict):
+                        for name in item.get("Names") or []:
+                            if isinstance(name, str) and name.startswith("/") and name.count("/") == 1:
+                                pairs.append([item.get("Id"), name[1:]])
+                                break
+        except (OSError, http.client.HTTPException, ValueError, TypeError):
+            pass
+        finally:
+            client.close()
+    result = {}
+    for pair in pairs:
+        if len(pair) == 2 and isinstance(pair[0], str) and re.fullmatch(r"[a-f0-9]{12}(?:[a-f0-9]{52})?", pair[0]) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", pair[1]):
+            result["Docker "+pair[0][:12]] = pair[1]
+    return result
+
+
 DOCKER = re.compile(r"(?:docker-|libpod-)?([0-9a-f]{64})(?:\.scope)?$")
 PRESSURE = 20
 
@@ -130,6 +174,11 @@ def collect(proc, sys, current, previous, row):
     if event:
         data.update(top=top,waiting=blocked)
     data["hints"] = {name:hints[name] for name in {x[1] for x in changes} if name in hints}
+    used = {x[1] for x in changes}
+    if event:
+        used.update(x[2] for x in top+blocked)
+    names = container_names()
+    data["names"] = {k:names[k] for k in used if k in names}
     return data
 
 
@@ -137,6 +186,7 @@ class Summary:
     def __init__(self):
         self.by_device = {}
         self.events = []
+        self.names = {}
         self.hints = {}
         self.seconds = 0
         self.event_count = 0
@@ -147,6 +197,7 @@ class Summary:
             return
         if io["groups"]:
             self.seconds += row["dt"]
+        self.names.update(io.get("names",{}))
         self.hints.update(io["hints"])
         for dev,name,r,w in io["changes"]:
             total = self.by_device.setdefault(dev,{}).setdefault(name,[0,0])
@@ -160,5 +211,8 @@ class Summary:
                 self.events.pop(0)
 
     def result(self):
-        return {"devices":self.by_device,"events":self.events[::-1],"hints":self.hints,
+        used = {key for group in self.by_device.values() for key in group}
+        used.update(x[2] for e in self.events for x in e[4]+e[5])
+        self.names.update({k:v for k,v in container_names().items() if k in used})
+        return {"names":self.names,"devices":self.by_device,"events":self.events[::-1],"hints":self.hints,
                 "count":self.event_count,"seconds":self.seconds,"threshold":PRESSURE}

@@ -631,7 +631,7 @@ function renderActivity(root,a,last){
  const p=panel(root,t("I/O nach Dienst und Laufwerk","I/O by service and drive","E/S par service et disque","E/S por serviço e disco","E/S por servicio y disco"));
  const note=(box,s)=>box.append(el("p","sa-note",s));
  const heads=[t("Laufwerk","Drive","Disque","Disco","Disco"),t("Dienst","Service","Service","Serviço","Servicio"),t("Gelesen","Read","Lecture","Leitura","Lectura"),t("Geschrieben","Written","Écriture","Escrita","Escritura")];
- const name=k=>a.hints[k]?a.hints[k]+" · "+k:k;
+ const name=k=>a.names?.[k]?a.names[k]+" · "+k:a.hints[k]?a.hints[k]+" · "+k:k;
  const rows=list=>list.map(([d,k,r,w])=>[d,name(k),bytes(r),bytes(w)]);
  function choose(box,title,items,value,change){
   const field=el("label","sa-note",title+" "),s=el("select");s.style.maxWidth="100%";
@@ -640,6 +640,7 @@ function renderActivity(root,a,last){
  }
  const drives=Object.keys(a.devices).sort();
  if(drives.length){
+  if(drives.some(d=>Object.keys(a.devices[d]).some(k=>k.startsWith("Docker ")&&!a.names?.[k])))note(p,t("Fehlende Containernamen mit docker ps -a zuordnen. Prozessnamen sind Hinweise.","Match missing names with docker ps -a. Process names are hints.","Identifiez les noms manquants avec docker ps -a. Les processus sont indicatifs.","Identifique os nomes em falta com docker ps -a. Os processos são indicativos.","Identifica los nombres con docker ps -a. Los procesos son orientativos."));
   if(!drives.includes(ioDevice))ioDevice="";
   const result=el("div");
   function draw(d){
@@ -666,7 +667,7 @@ function renderActivity(root,a,last){
   if(top.length)table(detail,[process,"PID",...heads.slice(1)],top.map(([c,id,n,r,w])=>[c,id,name(n),bytes(r),bytes(w)]));
   else note(detail,t("Keine Prozessdifferenzen erfasst.","No process deltas captured.","Aucun écart enregistré.","Sem diferenças registadas.","Sin diferencias registradas."));
   note(detail,t("Wartend (D)","Waiting (D)","En attente (D)","Em espera (D)","En espera (D)")+" · "+count);
-  if(blocked.length)table(detail,[process,"PID",heads[1]],blocked);
+  if(blocked.length)table(detail,[process,"PID",heads[1]],blocked.map(([c,id,n])=>[c,id,name(n)]));
  }
  choose(q,t("Zeitpunkt","Time","Heure","Hora","Hora"),[["",t("Neueste Spitze","Latest peak","Dernier pic","Último pico","Último pico")],...a.events.map(([ts,psi,w])=>[String(ts),new Date(ts*1000).toLocaleString(locale())+" · PSI "+fmt(psi,1)+" % · iowait "+fmt(w,1)+" %"])],ioTime,show);
  q.append(detail);show(ioTime);

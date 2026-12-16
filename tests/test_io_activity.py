@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
@@ -8,6 +9,23 @@ from app import io_activity as io
 
 
 class ActivityTest(unittest.TestCase):
+    def test_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp)/"mapping"
+            file.write_text("b05e32d67418 movies-test\nbad wrong\n66865ff74a5c bad/name")
+            with patch.object(io,"NAME_FILE",file), patch.object(io,"SOCKET",Path(tmp)/"absent"):
+                summary = io.Summary()
+                summary.by_device = {"md0":{"Docker b05e32d67418":[1,2]}}
+                self.assertEqual(summary.result()["names"],{"Docker b05e32d67418":"movies-test"})
+                self.assertEqual(len(io.container_names()),1)
+                with patch.object(io,"SOCKET") as sock, patch.object(io,"DockerList") as client:
+                    sock.is_socket.return_value = True
+                    response = client.return_value.getresponse.return_value
+                    response.status = 200
+                    response.read.return_value = b'[{"Id":"b05e32d67418","Names":["/new-name"]}]'
+                    self.assertEqual(io.container_names()["Docker b05e32d67418"],"new-name")
+                    client.return_value.request.assert_called_once_with("GET","/containers/json?all=1")
+
     def test_collection(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
