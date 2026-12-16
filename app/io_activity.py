@@ -17,18 +17,31 @@ class DockerList(http.client.HTTPConnection):
         self.sock.connect(str(SOCKET))
 
 
-def container_names():
+def container_names(status=None):
     pairs = []
     raw = read(NAME_FILE)
     if raw:
         pairs.extend(line.split() for line in raw.splitlines())
-    if SOCKET.is_socket():
+    if status is None:
+        status = {}
+    status["docker"] = "missing"
+    try:
+        available = SOCKET.is_socket()
+    except OSError:
+        available = False
+        status["docker"] = "error"
+    if available:
+        status["docker"] = "error"
         client = DockerList("localhost")
         try:
             client.request("GET", "/containers/json?all=1")
             response = client.getresponse()
             if response.status == 200:
-                for item in json.loads(response.read(8388608)):
+                items = json.loads(response.read(8388608))
+                if not isinstance(items, list):
+                    raise ValueError("Invalid container list")
+                status["docker"] = "ok"
+                for item in items:
                     if isinstance(item, dict):
                         for name in item.get("Names") or []:
                             if isinstance(name, str) and name.startswith("/") and name.count("/") == 1:
@@ -223,6 +236,7 @@ class Summary:
     def result(self):
         used = {key for group in self.by_device.values() for key in group}
         used.update(x[2] for e in self.events for x in e[4]+e[5])
-        self.names.update({k:v for k,v in container_names().items() if k in used})
-        return {"names":self.names,"devices":self.by_device,"events":self.events[::-1],"hints":self.hints,
+        status = {}
+        self.names.update({k:v for k,v in container_names(status).items() if k in used})
+        return {**status,"names":self.names,"devices":self.by_device,"events":self.events[::-1],"hints":self.hints,
                 "count":self.event_count,"seconds":self.seconds,"threshold":PRESSURE}

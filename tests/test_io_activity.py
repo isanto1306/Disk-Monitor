@@ -26,6 +26,27 @@ class ActivityTest(unittest.TestCase):
                     self.assertEqual(io.container_names()["Docker b05e32d67418"],"new-name")
                     client.return_value.request.assert_called_once_with("GET","/containers/json?all=1")
 
+    def test_socket_refresh(self):
+        from io import BytesIO
+        summary = io.Summary()
+        key = "Docker "+"b"*12
+        summary.by_device = {"md0":{key:[1,2]}}
+        with patch.object(io,"SOCKET") as path, patch.object(io.socket,"socket") as factory, patch.object(io,"NAME_FILE",None):
+            with patch.object(io,"read",return_value=None):
+                path.is_socket.return_value = False
+                self.assertEqual(summary.result()["docker"],"missing")
+                path.is_socket.return_value = True
+                sock = factory.return_value
+                for name in ("plex","music-monitor"):
+                    payload = io.json.dumps([{"Id":"b"*64,"Names":["/"+name]}]).encode()
+                    sock.makefile.return_value = BytesIO(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n"+payload)
+                    result = summary.result()
+                    self.assertEqual(result["names"][key],name)
+                    self.assertEqual(result["docker"],"ok")
+                    self.assertTrue(sock.sendall.call_args.args[0].startswith(b"GET /containers/json?all=1 HTTP/1.1"))
+                sock.makefile.return_value = BytesIO(b"HTTP/1.1 403 Forbidden\r\n\r\n")
+                self.assertEqual(summary.result()["docker"],"error")
+
     def test_collection(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

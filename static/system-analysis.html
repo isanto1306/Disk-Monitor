@@ -633,8 +633,8 @@ function renderActivity(root,a,last){
  const heads=[t("Laufwerk","Drive","Disque","Disco","Disco"),t("Dienst","Service","Service","Serviço","Servicio"),t("Gelesen","Read","Lecture","Leitura","Lectura"),t("Geschrieben","Written","Écriture","Escrita","Escritura")];
  const name=k=>{
   if(!/^(Docker|Podman) [a-f0-9]{12}$/.test(k))return k;
-  const engine=k.split(" ")[0],hint=a.hints?.[k];
-  const fallback=hint?t("Prozess","Process","Processus","Processo","Proceso")+" · "+hint:t("Name unbekannt","Unknown name","Nom inconnu","Nome desconhecido","Nombre desconocido");
+  const engine=k.split(" ")[0];
+  const fallback=t("Name unbekannt","Unknown name","Nom inconnu","Nome desconhecido","Nombre desconocido");
   return {value:engine+" · "+(a.names?.[k]||fallback),ioTitle:k};
  };
  const rows=list=>list.map(([d,k,r,w])=>[d,name(k),bytes(r),bytes(w)]);
@@ -645,7 +645,12 @@ function renderActivity(root,a,last){
  }
  const drives=Object.keys(a.devices).sort();
  if(drives.length){
-  if(drives.some(d=>Object.keys(a.devices[d]).some(k=>k.startsWith("Docker ")&&!a.names?.[k])))note(p,t("Fehlende Containernamen mit docker ps -a zuordnen. Prozessnamen sind Hinweise.","Match missing names with docker ps -a. Process names are hints.","Identifiez les noms manquants avec docker ps -a. Les processus sont indicatifs.","Identifique os nomes em falta com docker ps -a. Os processos são indicativos.","Identifica los nombres con docker ps -a. Los procesos son orientativos."));
+  const unresolved=k=>k.startsWith("Docker ")&&!a.names?.[k];
+  if(drives.some(d=>Object.keys(a.devices[d]).some(unresolved))||a.events.some(e=>[...e[4],...e[5]].some(x=>unresolved(x[2])))){
+   if(a.docker==="missing")note(p,t("Docker-Socket fehlt. Für automatische Namen diesen Pfad auf Host und Container einbinden","Docker socket missing. Mount this path on both host and container for automatic names","Socket Docker absent. Monter ce chemin sur l’hôte et dans le conteneur","Socket Docker em falta. Monte este caminho no anfitrião e no contentor","Falta el socket de Docker. Monte esta ruta en el host y en el contenedor")+" · /var/run/docker.sock");
+   else if(a.docker==="error")note(p,t("Docker-Abfrage fehlgeschlagen. Socket und Berechtigungen prüfen.","Docker query failed. Check socket and permissions.","Échec de la requête Docker. Vérifiez le socket et les droits.","Falha na consulta Docker. Verifique o socket e as permissões.","Error de consulta de Docker. Compruebe el socket y los permisos."));
+   else note(p,t("Für einige ältere IDs fehlt der Containername.","Some older IDs have no container name.","Certains anciens identifiants sont sans nom.","Alguns IDs antigos não têm nome.","Algunos ID antiguos no tienen nombre."));
+  }
   if(!drives.includes(ioDevice))ioDevice="";
   const result=el("div");
   function draw(d){

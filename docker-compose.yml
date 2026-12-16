@@ -26,6 +26,9 @@ services:
     volumes:
       - /sys:/host/sys:ro
       - /proc:/host/proc:ro
+      # Docker names only. Socket access grants host control even with :ro.
+      # Remove this mount to disable automatic name resolution.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
       - /dev:/dev
       - ./cache:/app/cache
 
@@ -64,8 +67,8 @@ x-casaos:
   category: Utilities
   architectures:
     - amd64
-  version: "0.32.108-beta.3"
-  update_at: "2026-11-28"
+  version: "0.32.108-beta.4"
+  update_at: "2026-12-16"
   repo: https://github.com/isanto1306/Disk-Monitor
   support: https://github.com/isanto1306/Disk-Monitor/issues
   docs: https://github.com/isanto1306/Disk-Monitor#readme

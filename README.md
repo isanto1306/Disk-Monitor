@@ -4,10 +4,18 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
+## Beta 4 — Docker names in System Analysis
+
+The beta Compose template includes the ZimaOS x-casaos settings and mounts /var/run/docker.sock at the same path inside Disk Monitor. Existing installations must add this mapping once in the app settings and recreate the container. Keep the existing cache mapping. An image update alone cannot add mounts.
+
+**Security warning.** The socket can grant control over the host even when mounted read-only. Only use this option with trusted images. Remove the socket mapping to disable live lookup. Disk Monitor requests the container list including stopped containers and uses IDs and names for attribution. It also supports an optional /app/cache/docker-names.txt file with one ID and name per line.
+
+Names are refreshed during sampling and when viewing history. Removed containers may remain unnamed if their names were never recorded. Process names are shown separately in peak details.
+
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.107-beta.1`
+- Frontend: `0.32.108-beta.4`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 
