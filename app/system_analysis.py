@@ -644,6 +644,7 @@ def install(app, require_auth):
             if latest is None or time.time()-latest["ts"] > 180:
                 problem = "staleError"
         if PREV:
+            activity.apps.update(PREV.get("appdata", {}))
             activity.hints.update(PREV.get("container_hints", {}))
         return {"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
                 "count":count,"start":start,"summary":finish(stats),

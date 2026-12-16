@@ -47,6 +47,19 @@ class ActivityTest(unittest.TestCase):
                 sock.makefile.return_value = BytesIO(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                 self.assertEqual(summary.result()["docker"],"error")
 
+    def test_appdata(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pid = Path(tmp)
+            self.assertIsNone(io.appdata_hint(pid))
+            path = pid/"mountinfo"
+            mount = "42 1 8:1 /DATA/AppData/plex/config /config rw - ext4 /dev/sda rw\n"
+            path.write_text(mount + mount)
+            self.assertEqual(io.appdata_hint(pid), "plex")
+            path.write_text(mount + mount.replace("plex","other"))
+            self.assertIsNone(io.appdata_hint(pid))
+            path.write_text(mount.replace("AppData","Media"))
+            self.assertIsNone(io.appdata_hint(pid))
+
     def test_collection(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -72,6 +85,7 @@ class ActivityTest(unittest.TestCase):
                 prev = current
                 history.add(row)
                 return row["activity"]
+            (pid/"mountinfo").write_text("1 2 3:4 /AppData/plex/config /config rw - ext4 dev rw")
             self.assertFalse(sample(10,1,0)["ready"])
             self.assertFalse(sample(20,1,19)["event"])
             event = sample(70,1,20)
@@ -82,6 +96,7 @@ class ActivityTest(unittest.TestCase):
             result = history.result()
             name = "Docker "+"a"*12
             self.assertEqual(result["devices"],{"sdi":{name:[70,0]},"sde":{name:[0,70]}})
+            self.assertEqual(result["apps"][name],"plex")
             self.assertEqual(result["hints"][name],"Plex Media Serv")
             self.assertEqual(result["count"],2)
             (cg/"io.stat").unlink()

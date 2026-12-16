@@ -634,7 +634,9 @@ function renderActivity(root,a,last){
  const name=k=>{
   if(!/^(Docker|Podman) [a-f0-9]{12}$/.test(k))return k;
   const engine=k.split(" ")[0];
-  const fallback=t("Name unbekannt","Unknown name","Nom inconnu","Nome desconhecido","Nombre desconocido");
+  const app=a.apps?.[k],proc=a.hints?.[k];
+  const specific=/^(plex media serv|embyserver|tdarr|jellyfin|transmission|qbittorrent|uptime-kuma|navidrome|lidarr|tautulli|immich|slskd|sonarr|radarr)/i.test(proc||"");
+  const fallback=app?"AppData · "+app:specific?t("Prozess","Process","Processus","Processo","Proceso")+" · "+proc:t("Name unbekannt","Unknown name","Nom inconnu","Nome desconhecido","Nombre desconocido");
   return {value:engine+" · "+(a.names?.[k]||fallback),ioTitle:k};
  };
  const rows=list=>list.map(([d,k,r,w])=>[d,name(k),bytes(r),bytes(w)]);
@@ -647,7 +649,7 @@ function renderActivity(root,a,last){
  if(drives.length){
   const unresolved=k=>k.startsWith("Docker ")&&!a.names?.[k];
   if(drives.some(d=>Object.keys(a.devices[d]).some(unresolved))||a.events.some(e=>[...e[4],...e[5]].some(x=>unresolved(x[2])))){
-   if(a.docker==="missing")note(p,t("Docker-Socket fehlt. Für automatische Namen diesen Pfad auf Host und Container einbinden","Docker socket missing. Mount this path on both host and container for automatic names","Socket Docker absent. Monter ce chemin sur l’hôte et dans le conteneur","Socket Docker em falta. Monte este caminho no anfitrião e no contentor","Falta el socket de Docker. Monte esta ruta en el host y en el contenedor")+" · /var/run/docker.sock");
+   if(a.docker==="missing")note(p,t("Docker-Socket fehlt. AppData und Prozess sind Hinweise. Mehrere Container können denselben Ordner nutzen.","Docker socket missing. AppData and process names are clues. Containers can share a folder.","Socket Docker absent. AppData et processus sont indicatifs. Plusieurs conteneurs peuvent partager un dossier.","Socket Docker em falta. AppData e processo são pistas. Vários contentores podem partilhar uma pasta.","Falta el socket de Docker. AppData y proceso son pistas. Varios contenedores pueden compartir una carpeta."));
    else if(a.docker==="error")note(p,t("Docker-Abfrage fehlgeschlagen. Socket und Berechtigungen prüfen.","Docker query failed. Check socket and permissions.","Échec de la requête Docker. Vérifiez le socket et les droits.","Falha na consulta Docker. Verifique o socket e as permissões.","Error de consulta de Docker. Compruebe el socket y los permisos."));
    else note(p,t("Für einige ältere IDs fehlt der Containername.","Some older IDs have no container name.","Certains anciens identifiants sont sans nom.","Alguns IDs antigos não têm nome.","Algunos ID antiguos no tienen nombre."));
   }

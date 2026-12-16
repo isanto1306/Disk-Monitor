@@ -110,7 +110,27 @@ def delta(pair, old):
     return pair[0]-old[0],pair[1]-old[1]
 
 
-def tasks(proc, previous, paths):
+def appdata_hint(pid):
+    # Inspect mount metadata only. Never open the bind sources or persist paths.
+    try:
+        with (pid/"mountinfo").open("rb") as f:
+            raw = f.read(524289)
+    except OSError:
+        return None
+    if len(raw) > 524288:
+        return None
+    candidates = set()
+    for line in raw.splitlines():
+        fields = line.split()
+        if len(fields) < 7 or fields[4] in (b"/", b"/etc/hosts", b"/etc/hostname", b"/etc/resolv.conf"):
+            continue
+        match = re.search(rb"/AppData/([a-z0-9][a-z0-9_.-]{0,95})(?:/|$)", fields[3], re.I)
+        if match:
+            candidates.add(match[1].decode("ascii"))
+    return next(iter(candidates)) if len(candidates) == 1 else None
+
+
+def tasks(proc, previous, paths, representatives=None):
     counters, leaders, active, stalled = {}, {}, [], []
     candidates = {}
     for pid in proc.iterdir():
@@ -126,6 +146,8 @@ def tasks(proc, previous, paths):
         if path:
             paths.add(path)
             if DOCKER.fullmatch(path.split("/")[-1]) and comm:
+                if representatives is not None:
+                    representatives.setdefault(label(path), pid)
                 lower = comm.lower()
                 if lower not in ("init","tini","docker-init","s6-svscan","s6-supervise",
                                  "s6-linux-init-s","sh","bash","sleep","dumb-init","cat"):
@@ -160,7 +182,8 @@ def collect(proc, sys, current, previous, row):
         for path in cg.glob(pattern):
             paths.add(str(path.relative_to(cg)))
     prev = (previous or {}) if row["dt"] else {}
-    pids, hints, top, blocked, count = tasks(proc,prev.get("io_pids",{}),paths)
+    representatives = {}
+    pids, hints, top, blocked, count = tasks(proc,prev.get("io_pids",{}),paths,representatives)
     current["io_pids"] = pids
     devices = {}
     for line in (read(proc/"diskstats") or "").splitlines():
@@ -201,6 +224,15 @@ def collect(proc, sys, current, previous, row):
     data["hints"] = {k:hints[k] for k in used if k in hints}
     current["container_hints"] = hints
     names = container_names()
+    apps = {}
+    for key, pid in representatives.items():
+        if key in names:
+            continue
+        hint = appdata_hint(pid)
+        if hint and label(owner(read(pid/"cgroup"))) == key:
+            apps[key] = hint
+    current["appdata"] = apps
+    data["apps"] = {k:apps[k] for k in used if k in apps}
     data["names"] = {k:names[k] for k in used if k in names}
     return data
 
@@ -210,6 +242,7 @@ class Summary:
         self.by_device = {}
         self.events = []
         self.names = {}
+        self.apps = {}
         self.hints = {}
         self.seconds = 0
         self.event_count = 0
@@ -220,6 +253,7 @@ class Summary:
             return
         if io["groups"]:
             self.seconds += row["dt"]
+        self.apps.update(io.get("apps",{}))
         self.names.update(io.get("names",{}))
         self.hints.update(io["hints"])
         for dev,name,r,w in io["changes"]:
@@ -238,5 +272,5 @@ class Summary:
         used.update(x[2] for e in self.events for x in e[4]+e[5])
         status = {}
         self.names.update({k:v for k,v in container_names(status).items() if k in used})
-        return {**status,"names":self.names,"devices":self.by_device,"events":self.events[::-1],"hints":self.hints,
+        return {**status,"apps":{k:v for k,v in self.apps.items() if k in used},"names":self.names,"devices":self.by_device,"events":self.events[::-1],"hints":self.hints,
                 "count":self.event_count,"seconds":self.seconds,"threshold":PRESSURE}
