@@ -649,7 +649,10 @@ function renderActivity(root,a,last){
  if(drives.length){
   const unresolved=k=>k.startsWith("Docker ")&&!a.names?.[k];
   if(drives.some(d=>Object.keys(a.devices[d]).some(unresolved))||a.events.some(e=>[...e[4],...e[5]].some(x=>unresolved(x[2])))){
-   if(a.docker==="missing")note(p,t("Docker-Socket fehlt. AppData und Prozess sind Hinweise. Mehrere Container können denselben Ordner nutzen.","Docker socket missing. AppData and process names are clues. Containers can share a folder.","Socket Docker absent. AppData et processus sont indicatifs. Plusieurs conteneurs peuvent partager un dossier.","Socket Docker em falta. AppData e processo são pistas. Vários contentores podem partilhar uma pasta.","Falta el socket de Docker. AppData y proceso son pistas. Varios contenedores pueden compartir una carpeta."));
+   if(a.docker==="missing"){
+    note(p,t("Docker-Socket fehlt. Für Containernamen in ZimaOS unter Volumes → Mount → + diesen Pfad bei Host und Container eintragen. Der Socket gewährt Kontrolle über den Host.","Docker socket missing. In ZimaOS use Volumes → Mount → + and enter this path for both host and container. The socket grants host control.","Socket Docker absent. Dans ZimaOS, sous Volumes → Mount → +, saisir ce chemin pour l’hôte et le conteneur. Le socket permet de contrôler l’hôte.","Socket Docker em falta. No ZimaOS, em Volumes → Mount → +, introduza este caminho no anfitrião e no contentor. O socket permite controlar o anfitrião.","Falta el socket de Docker. En ZimaOS, en Volumes → Mount → +, introduzca esta ruta en el host y el contenedor. El socket da control sobre el host."));
+    const path=el("code","","/var/run/docker.sock");path.style.userSelect="all";p.append(path);
+   }
    else if(a.docker==="error")note(p,t("Docker-Abfrage fehlgeschlagen. Socket und Berechtigungen prüfen.","Docker query failed. Check socket and permissions.","Échec de la requête Docker. Vérifiez le socket et les droits.","Falha na consulta Docker. Verifique o socket e as permissões.","Error de consulta de Docker. Compruebe el socket y los permisos."));
    else note(p,t("Für einige ältere IDs fehlt der Containername.","Some older IDs have no container name.","Certains anciens identifiants sont sans nom.","Alguns IDs antigos não têm nome.","Algunos ID antiguos no tienen nombre."));
   }

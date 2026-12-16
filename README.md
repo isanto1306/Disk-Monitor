@@ -4,7 +4,9 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
-## Beta 5 — Docker names in System Analysis
+## Beta 6 — Docker names in System Analysis
+
+Both [ZimaOS](docker-compose.zimaos.yml) and [Compose](docker-compose.yml) templates include the Docker socket. Existing ZimaOS users can edit the installed app under Volumes → Mount → + and add a single bind mount from /var/run/docker.sock to /var/run/docker.sock. Keep existing settings and cache. Save to recreate the container. A new image alone cannot change mounts. Socket access grants host control even when mounted read-only.
 
 Existing installations without the Docker socket automatically use host process mount metadata for AppData hints. Only an unambiguous AppData directory name is displayed. A small set of recognizable process names can also provide hints. These are not verified container names. Multiple containers can share a directory. Generic scripts like run.sh are excluded. The lookup does not read files inside AppData. Confirmed Docker names take priority.
 
@@ -23,7 +25,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.5`
+- Frontend: `0.32.108-beta.6`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 
