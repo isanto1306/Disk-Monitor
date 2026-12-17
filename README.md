@@ -4,7 +4,15 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
-## Beta 9 — Private diagnostic download
+## Beta 10 — Diagnostic overview and night analysis
+
+Reports start with an assessment, time coverage by metric and a night summary for midnight to 06:00 in the browser time zone. Multiple nights are aggregated. Percentages describe observed intervals within the selected period, not attribution accuracy. Daylight saving changes count toward actual elapsed time. No calendar dates or zone names are included in the exported text.
+
+Possible copy intervals require concurrent ZimaOS Files reads on a different drive or SMB reception, plus writes of comparable volume (at least 16 MiB per side, ratio 0.25 to 4). This can include background jobs. Transfers may be missed. Do not infer human activity from this signal alone.
+
+After downloading, open the aliases button next to Report. Match the random eight-character ID with the filename. The last five alias tables stay only in the current page memory and can be cleared there. Reloading or closing the tab removes them. Do not share screenshots of these tables.
+
+## Private diagnostic download
 
 Choose a period in System Analysis and use the download button beside Refresh. The browser requests that full period from the local monitor, ignoring device and hour filters, and constructs a Markdown report locally. It never submits a report to an AI service. A suggested analysis prompt, measured coverage, resource statistics, leading I/O intervals, media process and network summaries are included. Rankings cover available records only.
 
@@ -49,7 +57,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.9`
+- Frontend: `0.32.108-beta.10`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

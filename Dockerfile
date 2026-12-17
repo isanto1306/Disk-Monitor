@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 RUN apk add --no-cache \
-    iproute2 iproute2-ss smartmontools \
+    tzdata iproute2 iproute2-ss smartmontools \
     hdparm \
     nvme-cli \
     ethtool \
@@ -25,12 +25,13 @@ COPY app/email_notifications.py /app/email_notifications.py
 COPY app/benchmark.py /app/benchmark.py
 COPY app/board_info.py /app/board_info.py
 COPY app/network_activity.py /app/network_activity.py
+COPY app/report_summary.py /app/report_summary.py
 COPY app/io_diagnosis.py /app/io_diagnosis.py
 COPY app/io_activity.py /app/io_activity.py
 COPY app/system_analysis.py /app/system_analysis.py
 COPY app/power_profiles.json /app/power_profiles.json
 COPY static/ /app/static/
-RUN python -m py_compile /app/io_diagnosis.py /app/network_activity.py /app/io_activity.py /app/benchmark.py /app/board_info.py /app/main.py /app/entrypoint.py /app/entrypoint_header_stable.py /app/email_notifications.py /app/system_analysis.py
+RUN python -m py_compile /app/report_summary.py /app/io_diagnosis.py /app/network_activity.py /app/io_activity.py /app/benchmark.py /app/board_info.py /app/main.py /app/entrypoint.py /app/entrypoint_header_stable.py /app/email_notifications.py /app/system_analysis.py
 RUN mkdir -p /app/cache
 
 EXPOSE 8999

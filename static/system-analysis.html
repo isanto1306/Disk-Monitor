@@ -97,14 +97,14 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 .sa-state-slow{color:#ffc26d}
 .sa-state-unknown{color:#98aabe}
 #saDialog .sa-choices{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
-#saDialog .sa-choices button,#saDialog #saRefresh,#saDialog #saReport,#saDialog #saSave,#saDialog #saWatts{
+#saDialog .sa-choices button,#saDialog #saRefresh,#saDialog #saMap,#saDialog #saReport,#saDialog #saSave,#saDialog #saWatts{
  border:1px solid rgba(91,156,255,.34);background:rgba(91,156,255,.07);color:#9fb3c5;
  border-radius:7px;padding:8px 11px;font-size:12px;font-weight:700;min-height:32px;line-height:14px
 }
-#saDialog .sa-choices button[aria-pressed=true],#saDialog :is(.sa-choices button,#saRefresh,#saReport,#saSave):is(:hover,:active):enabled,#saDialog #saWatts:focus{
+#saDialog .sa-choices button[aria-pressed=true],#saDialog :is(.sa-choices button,#saRefresh,#saMap,#saReport,#saSave):is(:hover,:active):enabled,#saDialog #saWatts:focus{
  background:rgba(91,156,255,.20);border-color:rgba(91,156,255,.60);color:#d2e1ff
 }
-#saDialog :is(.sa-choices button,#saRefresh,#saReport,#saSave,#saWatts):focus-visible{outline:2px solid #73adf3;outline-offset:2px}
+#saDialog :is(.sa-choices button,#saRefresh,#saMap,#saReport,#saSave,#saWatts):focus-visible{outline:2px solid #73adf3;outline-offset:2px}
 #saDialog .sa-choices button:disabled{opacity:1;cursor:wait}
 #saDialog #saSave{margin-left:auto}
 #saProfileLabel{font-size:12px;color:#aab8c8}
@@ -120,6 +120,12 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
  #saStatus{order:0;flex:1;text-align:left}
 }
 @media(max-height:460px){#saDialog .sa-toolbar{gap:4px}#saDialog #saPeriod button{min-height:28px;padding:5px}}
+#saDialog .sa-private{background:#13202c;color:inherit;border:1px solid #475569;border-radius:14px;width:min(560px,85vw);max-height:75vh;overflow:auto;padding:20px;scrollbar-width:thin}
+#saDialog .sa-private::backdrop{background:rgba(0,0,0,.65)}
+#saDialog .sa-private td{white-space:normal;overflow-wrap:anywhere}
+#saDialog .sa-private select{max-width:100%}
+#saDialog .sa-private .sa-tablewrap{margin:12px 0}
+#saDialog #saMap[hidden]{display:none}
 </style>
 <script id="disk-monitor-system-analysis-script">
 (() => {
@@ -132,7 +138,7 @@ button.setAttribute("aria-haspopup","dialog");
 button.innerHTML='<svg viewBox="0 1 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>';
 header.insertBefore(button,document.getElementById("settingsButton"));
 const dialog=document.createElement("dialog");dialog.id="saDialog";
-dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-toolbar"><div id="saPeriod" class="sa-choices" role="group"></div><span id="saStatus" role="status" class="sa-detail"></span><div class="sa-actions"><button id="saReport" type="button"></button><button id="saRefresh" type="button"></button></div></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><div id="saMode" class="sa-choices" role="group"></div><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
+dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-toolbar"><div id="saPeriod" class="sa-choices" role="group"></div><span id="saStatus" role="status" class="sa-detail"></span><div class="sa-actions"><button id="saMap" type="button" hidden></button><button id="saReport" type="button"></button><button id="saRefresh" type="button"></button></div></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><div id="saMode" class="sa-choices" role="group"></div><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
 document.body.append(dialog);
 const $=id=>document.getElementById(id);
 const lang=()=> (document.documentElement.lang||"en").toLowerCase().split("-")[0];
@@ -427,7 +433,24 @@ function editMode(){
  $("saWatts").hidden=$("saProfileLabel").hidden=!manual;
 }
 const reportText=(de,en,fr,pt,es)=>({de,en,fr,pt,es}[lang()]||en);
-function buildPrivateReport(d,period){
+const localReports=[];
+function showPrivateMap(){
+ const t=reportText,box=el("dialog","sa-private"),body=el("div"),head=el("div","sa-head");
+ const close=el("button","disk-details-close","✕");
+ close.type="button";close.onclick=()=>box.close();
+ head.append(el("h3","",t("Private Zuordnung","Private key","Correspondance privée","Correspondência privada","Equivalencias privadas")),close);
+ const pick=el("select");
+ for(const item of localReports){const o=el("option","",item.id+" · "+item.date);o.value=item.id;pick.append(o)}
+ const draw=()=>{body.replaceChildren();const r=localReports.find(e=>e.id===pick.value);
+  if(r)table(body,[t("Kürzel","Alias","Alias","Código","Alias"),t("Nur lokal","Local only","Local uniquement","Só local","Solo local")],r.rows)
+ };
+ const clear=el("button","",t("Alle Zuordnungen löschen","Clear all mappings","Effacer les correspondances","Apagar associações","Borrar equivalencias"));
+ clear.type="button";clear.onclick=()=>{localReports.length=0;$("saMap").hidden=true;box.close()};
+ pick.onchange=draw;
+ box.append(head,el("p","sa-note",t("Nicht teilen. Die letzten fünf Zuordnungen bleiben bis zum Neuladen dieses Tabs erhalten.","Do not share. The last five mappings are kept until this tab reloads.","Ne pas partager. Les cinq dernières tables disparaissent au rechargement.","Não partilhar. As últimas cinco tabelas são apagadas ao recarregar.","No compartir. Las últimas cinco tablas se borran al recargar.")),pick,body,clear);
+ box.addEventListener("close",()=>box.remove(),{once:true});dialog.append(box);box.showModal();draw()
+}
+function buildPrivateReport(d,period,reportID="",privateRows=null){
  // Only emit fixed vocabulary, numeric measurements and report-local aliases.
  // Never interpolate a raw string from telemetry, including keys and labels.
  const t=reportText, finite=Number.isFinite;
@@ -468,6 +491,39 @@ function buildPrivateReport(d,period){
  "Pseudonymisé. Minutes depuis le premier relevé. Alias propres à ce rapport. Vérifier avant partage.",
  "Pseudonimizado. Minutos desde a primeira medição. Identificadores só deste relatório. Rever antes de partilhar.",
  "Seudonimizado. Minutos desde la primera medición. Alias solo para este informe. Revisar antes de compartir."));
+ const rep=d.report;
+ if(reportID&&/^[A-F0-9]{8}$/.test(reportID))add("","ID · "+reportID);
+ if(rep){
+  const c=rep.cover||{},m=rep.counts||{},pct=(v,span)=>span>0?num(Math.min(100,(v||0)*100/span),1)+" %":"—";
+  const overall=t("Gesamtbewertung","Overall assessment","Évaluation globale","Avaliação geral","Evaluación general");
+  const night=t("Nacht","Night","Nuit","Noite","Noche");
+  const summary=[];
+  if(!c.io)summary.push(t("Keine I/O-Abdeckung.","No I/O coverage.","Pas de couverture E/S.","Sem cobertura E/S.","Sin cobertura E/S."));
+  else if(m.peaks)summary.push(t("I/O-Wartezeiten oder Druck erreichten die Warnschwelle.","I/O wait or pressure reached the warning threshold.","Attente ou pression E/S au seuil d’alerte.","Espera ou pressão de E/S atingiu o limiar.","Espera o presión de E/S alcanzó el umbral.")+" "+num(m.peaks)+" × ≥ 20 %.");
+  else summary.push(t("Keine I/O-Spitze beobachtet.","No I/O peak observed.","Aucun pic E/S observé.","Sem picos de E/S observados.","Sin picos de E/S observados."));
+  if(m.copyPeaks)summary.push(num(m.copyPeaks)+" / "+num(m.peaks)+" · "+t("Gleichzeitig mögliche Kopiervorgänge. Zuerst mit geplanten Transfers abgleichen.","Possible simultaneous copies. Check scheduled transfers first.","Copies possibles en parallèle. Vérifier les transferts planifiés.","Possíveis cópias simultâneas. Verificar transferências agendadas.","Posibles copias simultáneas. Revisar transferencias programadas."));
+  if((c.system||0)<rep.span*.9||(c.io||0)<rep.span*.9)summary.push(t("Weniger als 90 % System- oder I/O-Abdeckung.","System or I/O coverage below 90%.","Couverture système ou E/S inférieure à 90 %.","Cobertura do sistema ou E/S inferior a 90%.","Cobertura del sistema o E/S inferior al 90%."));
+  if(s.cpu&&s.ram_pct)summary.push("CPU Ø "+num(s.cpu.avg)+" % · RAM max "+num(s.ram_pct.max)+" % · PSI RAM max "+num(s.memory_pressure?.max)+" %");
+  lines.splice(2,0,"## "+overall,"",...summary.map(x=>"- "+x),"");
+  section(t("Messabdeckung nach Zeit","Time coverage","Couverture temporelle","Cobertura temporal","Cobertura temporal"));
+  const areas={system:t("System","System","Système","Sistema","Sistema"),cpu:"CPU",ram:"RAM",power:"CPU W",io:"I/O",drives:device,services:svc,media:t("Medienprozesse","Media processes","Processus multimédias","Processos multimédia","Procesos multimedia"),links:"LAN / VPN",tcp:"TCP"};
+  grid(["%",t("Gesamt","Total","Total","Total","Total"),night],Object.entries(areas).map(([k,v])=>[v,pct(c[k],rep.span),pct(c["night_"+k],rep.night)]));
+  add("",t("Zeit mit Messwerten, keine Garantie für vollständige Zuordnung.","Measured time does not guarantee complete attribution.","La durée mesurée ne garantit pas une attribution complète.","O tempo medido não garante atribuição completa.","El tiempo medido no garantiza atribución completa."));
+  section(night+" · 00:00–06:00 · "+t("Browser-Ortszeit","Browser local time","Heure locale du navigateur","Hora local do navegador","Hora local del navegador"));
+  if(rep.night>0&&c.night_system){
+   add(num(c.night_system/3600)+" / "+num(rep.night/3600)+" h · "+num(m.samples)+" "+samples+" · "+peak+" "+(c.night_io?num(m.nightPeaks||0):"—"),
+    "Max PSI full "+num(rep.maxima?.io_pressure)+" % · Max iowait "+num(rep.maxima?.iowait)+" %","");
+   grid([device,svc,"I/O","Top 10"],rep.nightIO.map(([v,k,op,b])=>[drive(v),service(k),op==="r"?read:write,size(b)]));
+   if(rep.nightTX.length){add("");grid(["Peer","TCP TX · Top 5"],rep.nightTX.map(([k,v])=>[alias("Peer",k),size(v)]))}
+  }else add(t("Keine Nachtmessungen im Zeitraum.","No night samples in period.","Aucune mesure nocturne.","Sem medições noturnas.","Sin mediciones nocturnas."));
+  section(t("Mögliche Kopiervorgänge","Possible copies","Copies possibles","Possíveis cópias","Posibles copias")+" · "+rep.copies.length+" / "+num(rep.copyCount));
+  add(t("ZimaOS Files liest und schreibt gleichzeitig oder empfängt über SMB. Auch automatische Transfers sind möglich. Kein Nachweis einer Benutzeraktion.",
+  "Concurrent ZimaOS Files reads or SMB reception and writes. Automated transfers are possible. No proof of user action.",
+  "Lecture ou réception SMB et écriture simultanées. Transferts automatiques possibles. Aucune preuve d’action humaine.",
+  "Leitura ou receção SMB com escrita simultânea. Pode ser uma transferência automática.",
+  "Lectura o recepción SMB con escritura simultánea. Puede ser una transferencia automática."),"");
+  grid(["+ min",read,write,"GiB / MiB",peak+" / n"],rep.copies.map(([x,y,start,end,b,n,p])=>[when(start)+" … "+when(end),x==="SMB"?"SMB":drive(x),drive(y),size(b),num(p)+"/"+num(n)]));
+ }
  section(t("Überblick","Overview","Résumé","Resumo","Resumen"));
  add(fixed(period,["1h","24h","7d","30d","90d"])+" · "+num(d.count,0)+" "+samples+" · "+t("Erfasst","Covered","Couverture","Cobertura","Cobertura")+" "+num(d.coverage_seconds/3600)+" h · "+t("Letzte Messung","Last sample","Dernier relevé","Última medição","Última medición")+" "+when(d.latest?.ts)+" min",
  "",peak+" (PSI full / iowait ≥ "+num(a.threshold)+" %) · "+num(a.count,0)+" "+samples+" · "+t("Dienstzuordnung","Service coverage","Suivi des services","Cobertura dos serviços","Cobertura de servicios")+" "+num(a.seconds/3600)+" h","");
@@ -511,6 +567,14 @@ function buildPrivateReport(d,period){
  add("",t("TCP-Stichproben können kurze Verbindungen verpassen. Richtung und Dienst sind Schätzungen. Öffentliche IP bedeutet nicht automatisch Zugriff von außen.","TCP samples may miss short sessions. Direction and service are estimates. Public IP does not imply inbound access.","Les relevés TCP peuvent manquer des sessions courtes. Sens et service estimés. IP publique ne signifie pas accès entrant.","Amostras TCP podem omitir sessões curtas. Sentido e serviço estimados. IP público não implica acesso externo.","Las muestras TCP pueden omitir sesiones cortas. Sentido y servicio estimados. IP pública no implica acceso entrante."),"");
  if(net.cut||!net.ok)add(t("TCP-Daten unvollständig","Incomplete TCP data","Données TCP incomplètes","Dados TCP incompletos","Datos TCP incompletos"),"");
  grid(["Peer · Top 15","Type","TCP",svc,"RX","TX",peak+" / n"],[...(net.peers||[])].sort((x,y)=>y[9]-x[9]||y[7]-x[7]).slice(0,15).map(([ip,k,direction,port,f,l,x,y,c,e])=>[peer(ip),fixed(k,["lan","vpn","public","bridge","unknown"]),fixed(direction,["in","out","?"]),fixed(port,["SMB","NFS","HTTPS","HTTP","SSH","Plex","Jellyfin / Emby","Disk Monitor"]),size(x),size(y),num(e)+"/"+num(c)]));
+ if(privateRows){
+  const words=new Set(lines.join(" ").match(/(?:Disk|RAID|NVMe|Container|Service|Process|Peer|NIC)-[0-9]+/g)||[]);
+  for(const [prefix,m] of aliases)for(const [raw,code] of m){
+   if(!words.has(code))continue;
+   const hint=prefix==="Peer"?net.labels?.[raw]:prefix==="Container"?(a.names?.[raw]||net.names?.[raw]):null;
+   privateRows.push([code,hint?hint+" · "+raw:String(raw)]);
+  }
+ }
  return lines.join("\n")+"\n";
 }
 async function downloadPrivateReport(){
@@ -519,22 +583,27 @@ async function downloadPrivateReport(){
  btn.disabled=true;
  try{
   // Export the entire selected period, independently of local table filters.
-  const response=await fetch("/api/system-analysis?period="+encodeURIComponent(period),{cache:"no-store"});
+  const response=await fetch("/api/system-analysis?period="+encodeURIComponent(period)+"&report_zone="+encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"),{cache:"no-store"});
   if(!response.ok)throw Error();
   const snapshot=await response.json();
   if(!snapshot.latest||!snapshot.count){
    window.alert(reportText("Keine Messungen in diesem Zeitraum.","No samples for this period.","Aucune mesure sur cette période.","Sem medições neste período.","Sin mediciones en este periodo."));return;
   }
-  const blob=new Blob([buildPrivateReport(snapshot,period)],{type:"text/markdown;charset=utf-8"});
+  const id=crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8,"0").toUpperCase(),rows=[];
+  const blob=new Blob([buildPrivateReport(snapshot,period,id,rows)],{type:"text/markdown;charset=utf-8"});
   const url=URL.createObjectURL(blob),link=el("a");
   try{
-   link.href=url;link.download="Disk-Monitor-"+(["1h","24h","7d","30d","90d"].includes(period)?period:"report")+".md";
+   link.href=url;link.download="Disk-Monitor-"+(["1h","24h","7d","30d","90d"].includes(period)?period:"report")+"-"+id+".md";
    document.body.append(link);link.click();
+   localReports.unshift({id,rows,date:new Date().toLocaleString(locale())});
+   if(localReports.length>5)localReports.pop();
+   $("saMap").hidden=false;
   }finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
  }catch(_){window.alert(reportText("Protokoll konnte nicht erstellt werden.","Could not create report.","Impossible de créer le rapport.","Não foi possível gerar o relatório.","No se pudo crear el informe."))}
  finally{btn.disabled=false}
 }
 function labels(){
+  $("saMap").textContent=reportText("Zuordnung","Aliases","Alias","Códigos","Alias");
   $("saReport").textContent=reportText("↓ Protokoll","↓ Report","↓ Rapport","↓ Relatório","↓ Informe");
   $("saReport").title=reportText("Pseudonymisiertes Protokoll für den gesamten Zeitraum herunterladen (.md). Vor dem Teilen prüfen.","Download a pseudonymized report for the entire period (.md). Review before sharing.","Télécharger le rapport pseudonymisé de toute la période (.md). Vérifier avant partage.","Transferir relatório pseudonimizado de todo o período (.md). Rever antes de partilhar.","Descargar informe seudonimizado de todo el periodo (.md). Revisar antes de compartir.");
   $("saReport").setAttribute("aria-label",$("saReport").title);
@@ -1005,6 +1074,7 @@ button.addEventListener("click",()=>{
 document.addEventListener("visibilitychange",autoRefresh);
 $("saClose").addEventListener("click",()=>dialog.close());
 dialog.addEventListener("close",()=>{if(boardDialog.open)boardDialog.close();if(help.open)help.close();clearInterval(timer);timer=null;button.focus()});
+$("saMap").addEventListener("click",showPrivateMap);
 $("saReport").addEventListener("click",downloadPrivateReport);
 $("saRefresh").addEventListener("click",load);
 $("saWatts").addEventListener("input",()=>dirty=true);

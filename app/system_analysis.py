@@ -1,8 +1,8 @@
 """Read-only host telemetry, independent of SMART/standby polling."""
 if __package__:
-    from . import io_activity, network_activity
+    from . import io_activity, network_activity, report_summary
 else:
-    import io_activity, network_activity
+    import io_activity, network_activity, report_summary
 
 import ipaddress
 import json
@@ -603,11 +603,16 @@ def install(app, require_auth):
             THREAD.join(timeout=3)
 
     @app.get("/api/system-analysis")
-    def history(request: Request, period: str = "24h", network_hour: int = 0):
+    def history(request: Request, period: str = "24h", network_hour: int = 0, report_zone: str = ""):
         require_auth(request)
         if period not in RANGES:
             raise HTTPException(400, "Invalid period")
-        cutoff = time.time() - RANGES[period]
+        end = time.time()
+        cutoff = end - RANGES[period]
+        try:
+            report = report_summary.Report(cutoff,end,report_zone) if report_zone else None
+        except (ValueError,KeyError,OSError):
+            raise HTTPException(400,"Invalid report time zone")
         # Stream records to keep RAM bounded even for a 90-day history.
         points, batch = [], []
         activity = io_activity.Summary()
@@ -653,6 +658,8 @@ def install(app, require_auth):
                 # Pre-source RAM readings cannot be attributed reliably.
                 if row.get("ram_source") in (None, "legacy"):
                     row["ram_w"] = row["ram_wh"] = None
+                if report:
+                    report.add(row)
                 activity.add(row)
                 diagnosis.add(row)
                 network.add(row,network_hour)
@@ -687,7 +694,7 @@ def install(app, require_auth):
         if PREV:
             activity.apps.update(PREV.get("appdata", {}))
             activity.hints.update(PREV.get("container_hints", {}))
-        return {"diagnosis":diagnosis.result(),"network":{**network.result(),"labels":network_labels()},"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
+        return {"report":report.result() if report else None,"diagnosis":diagnosis.result(),"network":{**network.result(),"labels":network_labels()},"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
                 "count":count,"start":start,"summary":finish(stats),
                 "history":points,"ram_sources":ram_sources,"totals":totals,"services":{k:finish(v) for k,v in svc.items()},
                 "tariff":tariff,"coverage_seconds":coverage}
