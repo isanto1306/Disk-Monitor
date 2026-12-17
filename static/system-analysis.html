@@ -130,11 +130,12 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 #saDialog .wake-first .sa-tablewrap{scrollbar-width:thin}
 #saDialog .wake-first .sa-tablewrap::-webkit-scrollbar{display:block;height:4px}
 
-.sa-launchers{margin-top:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}
-#saDialog button.sa-launch{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:14px;padding:16px;background:#13212c;border:1px solid #354c62;border-radius:11px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+.sa-launchers{margin-top:12px;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr))}
+#saDialog button.sa-launch{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:6px;padding:9px 10px;font-size:13px;background:#13212c;border:1px solid #354c62;border-radius:11px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
 #saDialog .sa-launch:is(:hover,:focus-visible){background:#1c3348;border-color:#72adf2;outline:1px solid #72adf2}
 .sa-launch span:first-child{display:flex;justify-content:space-between;align-items:center;color:#8cbfff}
-.sa-launch span:first-child:after{content:"›";font-size:23px;line-height:1}
+#saDialog .sa-launch svg{width:20px;height:20px;flex:none}
+.sa-launch span:first-child:after{content:"›";font-size:17px;line-height:1}
 #saDetail{width:min(1190px,95vw);max-height:88dvh;background:#13202a;color:inherit;padding:0;border:1px solid #496b8e;border-radius:14px;overflow:hidden}
 #saDetail[open]{display:flex;flex-direction:column}
 #saDetail::backdrop{background:rgba(3,8,13,.72)}
