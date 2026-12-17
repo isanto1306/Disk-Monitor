@@ -224,6 +224,7 @@ def collect(proc, sys, current, previous, row):
     data["hints"] = {k:hints[k] for k in used if k in hints}
     current["container_hints"] = hints
     names = container_names()
+    current.update(network_pids=representatives,network_names=names)
     apps = {}
     for key, pid in representatives.items():
         if key in names:

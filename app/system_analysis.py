@@ -1,9 +1,10 @@
 """Read-only host telemetry, independent of SMART/standby polling."""
 if __package__:
-    from . import io_activity
+    from . import io_activity, network_activity
 else:
-    import io_activity
+    import io_activity, network_activity
 
+import ipaddress
 import json
 import logging
 import math
@@ -481,6 +482,10 @@ def sample():
         row["activity"] = io_activity.collect(PROC, SYS, current, prev, row)
     except (OSError, ValueError, RuntimeError, OverflowError):
         LOGGER.warning("I/O attribution unavailable", exc_info=True)
+    try:
+        row["network"] = network_activity.collect(PROC, SYS, current, prev, row)
+    except (OSError,ValueError,TypeError,RuntimeError,OverflowError):
+        LOGGER.warning("Network sample unavailable", exc_info=True)
     return row
 
 
@@ -530,6 +535,19 @@ def summary(rows, keys):
     return out
 
 
+class NetworkLabel(BaseModel):
+    address: str = Field(max_length=45)
+    name: str = Field(max_length=64)
+
+
+def network_labels():
+    try:
+        labels = json.loads((CACHE/"network-labels.json").read_text())
+        return labels if isinstance(labels,dict) else {}
+    except (ValueError,OSError):
+        return {}
+
+
 class RamProfile(BaseModel):
     automatic: bool = False
     watts: float | None = Field(default=None, ge=0, le=200, allow_inf_nan=False)
@@ -541,6 +559,25 @@ def install(app, require_auth):
     else:
         import benchmark
     benchmark.install(app, require_auth)
+
+    @app.put("/api/system-analysis/network-label")
+    def save_label(payload: NetworkLabel, request: Request):
+        require_auth(request)
+        try:
+            address = str(ipaddress.ip_address(payload.address))
+        except ValueError:
+            raise HTTPException(400,"Invalid IP")
+        with LOCK:
+            labels = network_labels()
+            name = payload.name.strip()
+            if name:
+                labels[address] = name
+            else:
+                labels.pop(address,None)
+            tmp = CACHE/"network-labels.tmp"
+            tmp.write_text(json.dumps(labels))
+            tmp.replace(CACHE/"network-labels.json")
+        return {"name": name}
 
     @app.get("/api/system-analysis/board")
     def board_details(request: Request):
@@ -566,7 +603,7 @@ def install(app, require_auth):
             THREAD.join(timeout=3)
 
     @app.get("/api/system-analysis")
-    def history(request: Request, period: str = "24h"):
+    def history(request: Request, period: str = "24h", network_hour: int = 0):
         require_auth(request)
         if period not in RANGES:
             raise HTTPException(400, "Invalid period")
@@ -574,6 +611,7 @@ def install(app, require_auth):
         # Stream records to keep RAM bounded even for a 90-day history.
         points, batch = [], []
         activity = io_activity.Summary()
+        network = network_activity.Summary()
         ram_sources = {}
         totals = {"package_wh": None, "ram_wh": None}
         stats, svc = {}, {name: {} for name in SERVICES}
@@ -615,6 +653,7 @@ def install(app, require_auth):
                 if row.get("ram_source") in (None, "legacy"):
                     row["ram_w"] = row["ram_wh"] = None
                 activity.add(row)
+                network.add(row,network_hour)
                 latest = row
                 if start is None:
                     start = row["ts"]
@@ -646,7 +685,7 @@ def install(app, require_auth):
         if PREV:
             activity.apps.update(PREV.get("appdata", {}))
             activity.hints.update(PREV.get("container_hints", {}))
-        return {"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
+        return {"network":{**network.result(),"labels":network_labels()},"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
                 "count":count,"start":start,"summary":finish(stats),
                 "history":points,"ram_sources":ram_sources,"totals":totals,"services":{k:finish(v) for k,v in svc.items()},
                 "tariff":tariff,"coverage_seconds":coverage}

@@ -4,7 +4,17 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
-## Beta 6 — Docker names in System Analysis
+## Beta 7 — Passive network analysis
+
+System Analysis samples network counters every minute. Interface link speed, most recent rates, maximum interval rates, totals and hourly I/O pressure are shown separately from TCP and container statistics. No external speed test or network scan runs. Existing host networking and proc/sys mounts are required.
+
+Choose an hour and a peer IP to name a device. Names follow the IP address, so reserve stable addresses for devices like Apple TVs. The local cache stores sampled peer IPs, port hints and traffic metadata for up to 90 days. Labels remain until cleared. Treat exported databases as private. No packet contents are recorded.
+
+TCP lists established host connections seen at sample times. Only sockets present in consecutive samples with usable counters contribute byte differences. Short sessions, UDP, forwarded traffic and connections inside separate Docker networks can be missed. First and last times are observations. Direction and service are port heuristics. The LAN category uses directly connected subnets, VPN uses recognizable interface names, and a public peer does not prove inbound internet access. Proxies and address translation can conceal clients. The display caps peer groups at 256 per sample and 4096 per query. I/O overlap does not prove causation.
+
+Container network counters are separate estimates for individually identifiable network namespaces, excluding host networking and detected shared namespaces. Do not sum them with interface totals. Interface data covers the selected period. The hour selector narrows TCP and Docker rows only.
+
+## Docker names in System Analysis
 
 Both [ZimaOS](docker-compose.zimaos.yml) and [Compose](docker-compose.yml) templates include the Docker socket. Existing ZimaOS users can edit the installed app under Volumes → Mount → + and add a single bind mount from /var/run/docker.sock to /var/run/docker.sock. Keep existing settings and cache. Save to recreate the container. A new image alone cannot change mounts. Socket access grants host control even when mounted read-only.
 
@@ -25,7 +35,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.6`
+- Frontend: `0.32.108-beta.7`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

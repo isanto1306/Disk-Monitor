@@ -417,7 +417,7 @@ function syncChoices(id){
    b.setAttribute("aria-pressed",String(group.value===b.value));
  }
 }
-choices("saPeriod",periods,"24h",load);
+choices("saPeriod",periods,"24h",()=>{netHour=0;load()});
 choices("saMode",modes,"auto",()=>{dirty=true;editMode()});
 function editMode(){
  syncChoices("saMode");
@@ -623,6 +623,66 @@ function hardwarePanel(root,title,items,board=false){
  }
  if(!group.children.length)section.append(el("p","sa-note",tr("Keine Daten","Unavailable")));
 }
+let netHour=0,netKind="",netDev="",netIp="";
+function renderNetwork(root,n,last){
+ if(!n)return;
+ const t=(de,en,fr,pt,es)=>({de,en,fr,pt,es}[lang()]||en);
+ const p=panel(root,t("Netzwerk · Anschlüsse","Network · Interfaces","Réseau · Interfaces","Rede · Interfaces","Red · Interfaces"));
+ const note=(s)=>p.append(el("p","sa-note",s));
+ const bytes=v=>{if(!Number.isFinite(v))return "—";let i=0;while(v>=1024&&i<5){v/=1024;i++}return fmt(v,i?2:0)+" "+["B","KiB","MiB","GiB","TiB","PiB"][i]};
+ const rate=v=>Number.isFinite(v)?fmt(v*8/1e6,2)+" Mbit/s":"—";
+ const stamp=v=>new Date(v*1000).toLocaleString(locale(),{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+ const rx=t("Empfangen","Received","Reçu","Recebido","Recibido"),tx=t("Gesendet","Sent","Envoyé","Enviado","Enviado");
+ const dev=t("Anschluss","Interface","Interface","Interface","Interfaz"),all=t("Alle","All","Tous","Todos","Todos");
+ const list=Object.keys(n.links).sort();
+ function select(title,items,value,change){
+  const label=el("label","sa-note",title+" "),s=el("select");label.style.display="inline-block";label.style.margin="6px 12px 6px 0";s.style.maxWidth="100%";
+  for(const [key,name] of items){const opt=el("option","",name);opt.value=key;s.append(opt)}
+  s.value=value;s.onchange=()=>change(s.value);label.append(s);p.append(label)
+ }
+ if(list.length){
+  table(p,[dev,"Link","↓","↑","Max ↓","Max ↑",rx,tx],list.map(k=>{
+   const [speed,x,y,mx,my,dt]=n.links[k],d=last.network?.devices?.[k];
+   return [k,speed?speed+" Mbit/s":"—",...[1,2].map(i=>d?.[i]!=null&&last.dt?rate(d[i]/last.dt):"—"),dt?rate(mx):"—",dt?rate(my):"—",dt?bytes(x):"—",dt?bytes(y):"—"]
+  }));
+  note(t("↓ Empfang und ↑ Versand im letzten Messintervall. Link ist die Anschlussgeschwindigkeit. Kein Internet-Speedtest.","↓ Receive and ↑ send over the last interval. Link is interface speed. No internet speed test.","↓ Réception et ↑ envoi sur le dernier intervalle. Link indique le débit de liaison. Aucun test Internet.","↓ Receção e ↑ envio no último intervalo. Link indica a velocidade da ligação. Sem teste de Internet.","↓ Recepción y ↑ envío en el último intervalo. Link indica la velocidad del enlace. Sin prueba de Internet."));
+  if(!list.includes(netDev))netDev=list[0];
+  select(dev,list.map(d=>[d,d]),netDev,v=>{netDev=v;render()});
+  const hours=n.hours.filter(h=>h[0]===netDev).reverse();
+  if(hours.length){
+   const wrap=el("div");wrap.style.maxHeight="235px";wrap.style.overflow="auto";
+   table(wrap,[t("Stunde","Hour","Heure","Hora","Hora"),rx,tx,"Max PSI full %","Max iowait %"],hours.map(([,h,x,y,a,b])=>[stamp(h),bytes(x),bytes(y),fmt(a,1),fmt(b,1)]));p.append(wrap)
+  }
+ }
+ p.append(el("h3","",t("TCP-Verbindungen","TCP connections","Connexions TCP","Ligações TCP","Conexiones TCP")));
+ const kinds={lan:"LAN / WLAN",vpn:"VPN",public:t("Öffentliche IP","Public IP","IP publique","IP público","IP pública"),bridge:"Docker / Bridge",unknown:t("Unklar","Unknown","Inconnu","Incerto","Desconocido")};
+ const hours=[...new Set(n.hours.map(h=>h[1]))].sort((a,b)=>b-a);
+ if(netHour&&!hours.includes(netHour))hours.push(netHour);
+ select(t("TCP & Docker","TCP & Docker","TCP et Docker","TCP e Docker","TCP y Docker"),[["0",all],...hours.map(h=>[String(h),stamp(h)])],String(netHour),v=>{netHour=Number(v);netIp="";load()});
+ select(t("Netz","Network","Réseau","Rede","Red"),[["",all],...Object.entries(kinds)],netKind,v=>{netKind=v;netIp="";render()});
+ const ips=[...new Set(n.peers.filter(r=>!netKind||netKind===r[1]).map(r=>r[0]))].sort();
+ if(!ips.includes(netIp))netIp="";
+ select(t("Gerät","Device","Appareil","Dispositivo","Dispositivo"),[["",all],...ips.map(k=>[k,n.labels[k]?n.labels[k]+" · "+k:k])],netIp,v=>{netIp=v;render()});
+ if(netIp){
+  const btn=el("button","",t("Gerät benennen","Name device","Nommer l’appareil","Nomear dispositivo","Nombrar dispositivo"));
+  btn.type="button";btn.onclick=async()=>{
+   const value=window.prompt(netIp+" · "+t("Name (leer zum Löschen)","Name (empty to remove)","Nom (vide pour effacer)","Nome (vazio para remover)","Nombre (vacío para borrar)"),n.labels[netIp]||"");
+   if(value===null)return;
+   try{const res=await fetch("/api/system-analysis/network-label",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({address:netIp,name:value})});if(!res.ok)throw Error();await load()}catch(_){window.alert(t("Speichern fehlgeschlagen","Save failed","Échec de l’enregistrement","Erro ao guardar","Error al guardar"))}
+  };p.append(btn)
+ }
+ const rows=n.peers.filter(r=>(!netKind||netKind===r[1])&&(!netIp||netIp===r[0])).sort((a,b)=>b[9]-a[9]||b[5]-a[5]);
+ const box=el("div");box.style.maxHeight="350px";box.style.overflow="auto";p.append(box);
+ if(rows.length)table(box,["IP",t("Netz","Network","Réseau","Rede","Red"),"TCP",t("Erstmals","First","Début","Início","Inicio"),t("Zuletzt","Last","Fin","Fim","Fin"),rx,tx,t("I/O-Spitzen","I/O peaks","Pics E/S","Picos E/S","Picos E/S")],rows.map(([ip,k,d,s,f,l,x,y,c,e])=>[(n.labels[ip]?n.labels[ip]+" · ":"")+ip,kinds[k],({in:"→ NAS",out:"NAS →"}[d]||"?")+" · "+s,stamp(f),stamp(l),bytes(x),bytes(y),e+" / "+c]));
+ else note(t("Keine passenden TCP-Stichproben.","No matching TCP samples.","Aucun échantillon TCP correspondant.","Sem amostras TCP correspondentes.","Sin muestras TCP coincidentes."));
+ note(t("Minutenstichproben. Kurze Verbindungen können fehlen. Richtung und Dienst sind Port-Hinweise. Proxys und VPN können die Herkunft verdecken. I/O-Spitzen zeigen zeitliche Überschneidungen.","Minute samples can miss short connections. Direction and service are port hints. Proxies and VPNs may hide origin. I/O peaks show overlap.","Les relevés par minute peuvent manquer des connexions brèves. Sens et service déduits des ports. Proxy et VPN peuvent masquer l’origine. Pics simultanés uniquement.","Amostras por minuto podem omitir ligações curtas. Sentido e serviço estimados pelas portas. Proxy e VPN podem ocultar a origem. Picos simultâneos.","El muestreo por minuto puede omitir conexiones breves. Sentido y servicio estimados por puerto. Proxy y VPN pueden ocultar el origen. Picos simultáneos."));
+ if(!n.ok||n.cut)note(t("TCP-Daten unvollständig","Incomplete TCP data","Données TCP incomplètes","Dados TCP incompletos","Datos TCP incompletos"));
+ if(Object.keys(n.dock).length){
+  p.append(el("h3","",t("Docker · separate Netzwerke","Docker · isolated networks","Docker · réseaux isolés","Docker · redes isoladas","Docker · redes aisladas")));
+  table(p,["Docker",rx,tx],Object.entries(n.dock).sort((a,b)=>b[1][0]+b[1][1]-a[1][0]-a[1][1]).map(([k,[x,y]])=>[n.names[k]||data.activity?.names?.[k]||(data.activity?.apps?.[k]?"AppData · "+data.activity.apps[k]:{ioTitle:k,value:t("Name unbekannt","Unknown name","Nom inconnu","Nome desconhecido","Nombre desconocido")}),bytes(x),bytes(y)]))
+ }
+}
+
 let ioDevice="",ioTime="";
 function renderActivity(root,a,last){
  if(!a)return;
@@ -726,6 +786,7 @@ function renderContent(){
  function cost(wh){if(!Number.isFinite(wh)||!Number.isFinite(price))return "—";try{return "≈ "+new Intl.NumberFormat(locale(),{style:"currency",currency}).format(wh/1000*price)}catch(_){return "—"}}
  table(energy,[tr("Komponente","Component"),"Wh","kWh",tr("Kosten","Cost")],[[tr("CPU-Package (RAPL, unvalidiert)","CPU package (RAPL, unvalidated)"),fmt(data.totals.package_wh),fmt(Number.isFinite(data.totals.package_wh)?data.totals.package_wh/1000:null,4),cost(data.totals.package_wh)],...Object.entries(data.ram_sources||{}).filter(([k])=>k!=="legacy").map(([k,wh])=>["RAM · "+origin(k),fmt(wh),fmt(wh/1000,4),cost(wh)])]);
  energy.append(el("p","sa-note",tr("Nur erfasste Intervalle, keine Hochrechnung. Kein Gesamtverbrauch des NAS; Sensorbereiche können sich überschneiden. RAPL und Zenpower können abweichen.","Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.")+" · "+unit(data.coverage_seconds/3600,"h")));
+ renderNetwork(root,data.network,r);
  renderActivity(root,data.activity,r.activity);
  const svc=panel(root,tr("Systemdienste","System services"));
  table(svc,[tr("Dienst","Service"),"CPU %","Ø CPU %","Max CPU %","RAM MiB","Max RAM MiB","Swap MiB"],Object.entries(data.services||{}).map(([k,v])=>{const x=r.services?.[k]||{}, mib=z=>Number.isFinite(z)?fmt(z/1048576,1):"—";return [k,fmt(x.cpu,3),fmt(v.cpu?.avg,3),fmt(v.cpu?.max,3),mib(x.ram),mib(v.ram?.max),mib(x.swap)]}));
@@ -763,7 +824,7 @@ function renderContent(){
 async function load(){
  if(busy||!dialog.open)return;busy=true;$("saRefresh").disabled=true;
  for(const b of $("saPeriod").children)b.disabled=true;
- try{const response=await fetch("/api/system-analysis?period="+encodeURIComponent($("saPeriod").value),{cache:"no-store"});if(!response.ok){
+ try{const response=await fetch("/api/system-analysis?period="+encodeURIComponent($("saPeriod").value)+"&network_hour="+netHour,{cache:"no-store"});if(!response.ok){
    if(response.status===503&&(await response.json()).detail==="cacheError"){
      $("saStatus").textContent=word("cacheError");return;
    }
