@@ -4,6 +4,12 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
+## Beta 16 — Standby observations and recurring access
+
+One reported standby period can trigger one standby entry. Another needs a new active observation first. The summary distinguishes observed active-to-standby changes, initial standby reports, estimates, I/O gaps and legacy rows in the latest 100 entries. These are not physical spin-up counts. The most frequent sources are hints.
+
+The pattern column looks for three similar consecutive gaps between I/O bursts at least 15 seconds apart, using up to 128 recent bursts per device in memory or the displayed history. Live samples reset on restart or sampling gaps. A possible mergerfs client had logical activity and an open mergerfs descriptor, which cannot identify the exact backing drive. No additional disk probes or media reads. Initial SMART setup is unchanged. The pseudonymized report includes per-drive counts and pattern intervals.
+
 ## Beta 15 — Smaller diagnostic tiles
 
 The seven tiles fit on one row with at least 888 CSS pixels of available space. Icons stay at 20 pixels. Narrower screens wrap the tiles automatically.
@@ -85,7 +91,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.15`
+- Frontend: `0.32.108-beta.16`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

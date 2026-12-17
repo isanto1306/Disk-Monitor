@@ -514,13 +514,17 @@ function buildPrivateReport(d,period,reportID="",privateRows=null){
  "Pseudonimizado. Minutos desde a primeira medição. Identificadores só deste relatório. Rever antes de partilhar.",
  "Seudonimizado. Minutos desde la primera medición. Alias solo para este informe. Revisar antes de compartir."));
  if(d.wakeAudit&&!d.wakeAudit.error)add("",t("Disk Monitor ab Beta 11 · Aufweckbefehle (dd) / protokollierte Aktionen. Kein Nachweis eines tatsächlichen Anlaufens.","Disk Monitor since beta 11 · Wake commands (dd) / logged actions. Not proof of spin-up.","Disk Monitor depuis la bêta 11 · Commandes de réveil (dd) / actions enregistrées. Réveil non confirmé.","Disk Monitor desde a beta 11 · Comandos de ativação (dd) / ações registadas. Ativação não confirmada.","Disk Monitor desde la beta 11 · Órdenes de activación (dd) / acciones registradas. Activación no confirmada.")+" "+num(d.wakeAudit.wakes)+" / "+num(d.wakeAudit.count));
+ if(d.wakeAudit?.summary?.length){
+  section(t("Standby und Zugriffsmuster","Standby and access patterns","Veille et accès","Espera e acessos","Reposo y accesos"));
+  grid([device,"Σ","Active → Standby","≈ Standby","Idle","< beta16","I/O ≈ s"],d.wakeAudit.summary.map(x=>[drive(x.device),num(x.events),num(x.transitions),num(x.estimated),num(x.quiet),num(x.legacy),x.period?num(x.period):"—"]));
+ }
  if(d.wakeAudit?.first?.length){
   section(t("Erste Zugriffe nach Standby oder Ruhe · mögliche Auslöser","First access after standby or inactivity · possible triggers","Premiers accès après veille ou inactivité · causes possibles","Primeiros acessos após espera ou inatividade · causas possíveis","Primeros accesos tras reposo o inactividad · causas posibles"));
   add(t("Ruhe allein belegt keinen Standby. Zeitgleich beobachtete Dienste und Prozesse sind Hinweise.","Inactivity does not prove standby. Concurrent services and processes are clues.","L’inactivité ne prouve pas la veille. Les processus simultanés sont des indices.","A inatividade não confirma espera. Os processos simultâneos são indícios.","La inactividad no confirma reposo. Los procesos simultáneos son indicios."),"");
-  grid(["+ min",device,"Status","min","I/O",svc],d.wakeAudit.first.slice(0,20).map(e=>{
-   const candidates=e.sources.map(([k,c])=>[k==="—"?"":service(k),c?process(c):""].filter(Boolean).join("/"));
+  grid(["+ min",device,"Status","I/O Δ min","I/O",svc],d.wakeAudit.first.slice(0,20).map(e=>{
+   const candidates=e.sources.map(([k,c,kind])=>(kind==="client"?"mergerfs? ":"")+[k==="—"?"":service(k),c?process(c):""].filter(Boolean).join("/"));
    if(e.local)candidates.unshift("Disk Monitor "+fixed(e.local[1],["dd","smart","test"]));
-   return [when(e.ts),drive(e.device),fixed(e.status,["STANDBY","STANDBY_ESTIMATED","idle"]),num(e.idle/60,1),e.read&&e.write?"R+W":e.read?"R":e.write?"W":"—",candidates.join(", ")||"—"];
+   return [when(e.ts),drive(e.device),(e.v?(e.transition?"ACTIVE → ":""):"< beta16 · ")+fixed(e.status,["STANDBY","STANDBY_ESTIMATED","idle"]),num(e.idle/60,1),e.read&&e.write?"R+W":e.read?"R":e.write?"W":"—",candidates.join(", ")||"—"];
   }));
  }
  const rep=d.report;
@@ -855,7 +859,24 @@ function renderWakeAudit(root,log){
  box.append(el("p","sa-note",t("Ab Beta 11. Die Erstprüfung darf HDDs aufwecken. Ein Eintrag belegt einen Versuch, keinen tatsächlichen Start der Festplatte.","Since beta 11. Initial setup may wake HDDs. An attempt does not confirm spin-up.","Depuis la bêta 11. Le contrôle initial peut réveiller les disques. Une tentative ne confirme pas le réveil.","Desde a beta 11. O teste inicial pode ativar discos. Uma tentativa não confirma a ativação.","Desde la beta 11. La prueba inicial puede activar discos. Un intento no confirma la activación.")));
  const first=log.first||[];
  box.append(el("h3","",t("Erster Zugriff nach Standby oder Ruhe","First access after standby or inactivity","Premier accès après veille ou inactivité","Primeiro acesso após espera ou inatividade","Primer acceso tras reposo o inactividad")));
- box.append(el("p","sa-note",t("Ab Beta 12 · Die letzten 100 Ereignisse. Eine Ruhepause ab 5 Minuten ist kein bestätigter Standby. Zeitgleiche Zugriffe sind Hinweise auf mögliche Auslöser.","Since beta 12 · Last 100 events. Five minutes of inactivity do not prove standby. Concurrent access suggests possible causes.","Depuis la bêta 12 · 100 derniers événements. Cinq minutes sans activité ne prouvent pas la veille. Les accès simultanés sont des indices.","Desde a beta 12 · Últimos 100 eventos. Cinco minutos sem atividade não confirmam espera. Acessos simultâneos são indícios.","Desde la beta 12 · Últimos 100 eventos. Cinco minutos de inactividad no confirman reposo. Los accesos simultáneos son indicios.")));
+ const gap=t("I/O-Pause","I/O gap","Pause E/S","Pausa E/S","Pausa E/S");
+ const legacy=t("Alt","Old","Ancien","Antigo","Anterior");
+ const estimated=t("Geschätzt","Estimated","Estimé","Estimado","Estimado");
+ const transition=t("Aktiv → Standby","Active → Standby","Actif → veille","Ativo → espera","Activo → reposo");
+ box.append(el("p","sa-note",t(
+ "Letzte 100 Einträge. Alt = vor Beta 16. Minuten zeigen die I/O-Pause. Ein gemeldeter Statuswechsel belegt keinen Motorstart. Muster ab drei ähnlichen Abständen, auch ohne Standby.",
+ "Last 100 entries. Old = before beta 16. Minutes show the I/O gap. A reported state change does not prove spin-up. Patterns require three similar intervals, even without standby.",
+ "100 dernières entrées. Ancien = avant bêta 16. Durée de pause E/S en minutes. Un changement d’état ne prouve pas le démarrage du moteur. Motif dès trois intervalles similaires, même sans veille.",
+ "Últimos 100 registos. Antigo = antes da beta 16. Pausa de E/S em minutos. Uma mudança de estado não confirma o arranque do motor. Padrão após três intervalos semelhantes, mesmo sem espera.",
+ "Últimos 100 registros. Anterior = antes de beta 16. Pausa de E/S en minutos. Un cambio de estado no confirma el arranque del motor. Patrón desde tres intervalos similares, incluso sin reposo.")));
+ if(log.summary?.length){
+   table(box,[t("Laufwerk","Drive","Disque","Disco","Disco"),t("Einträge","Entries","Entrées","Registos","Registros"),transition,
+    t("Nur gemeldet","Reported only","Signalé seul","Só comunicado","Solo informado"),estimated,gap,legacy,
+    t("I/O-Muster","I/O pattern","Motif E/S","Padrão E/S","Patrón E/S"),
+    t("Häufige Hinweise","Frequent clues","Indices fréquents","Indícios frequentes","Indicios frecuentes")],
+    log.summary.map(x=>[x.device,x.events,x.transitions,x.events-x.transitions-x.estimated-x.quiet-x.legacy,x.estimated,x.quiet,x.legacy,
+      x.period?"≈ "+x.period+" s":"—",x.top.map(([name,n])=>name+" × "+n).join(" · ")||"—"]));
+ }
  if(!first.length)box.append(el("p","sa-note",t("Noch kein erster Zugriff erfasst.","No first access recorded.","Aucun premier accès enregistré.","Nenhum primeiro acesso registado.","Sin primeros accesos registrados.")));
  else{
   const area=el("div"),filter=el("select"),label=el("label","sa-note",t("Laufwerk","Drive","Disque","Disco","Disco")+" ");
@@ -864,7 +885,7 @@ function renderWakeAudit(root,log){
   for(const d of ["",...drives]){const opt=el("option","",d||t("Alle","All","Tous","Todos","Todos"));opt.value=d;filter.append(opt)}
   filter.value=wakeDrive;label.append(filter);box.append(label,area);
   area.style.maxHeight="320px";area.style.overflow="auto";
-  const evidence={both:t("Dienst + Prozess","Service + process","Service + processus","Serviço + processo","Servicio + proceso"),group:t("Laufwerks-I/O","Drive I/O","E/S disque","E/S do disco","E/S de disco"),fd:t("Offene Datei + Prozess-I/O","Open file + process I/O","Fichier ouvert + E/S du processus","Ficheiro aberto + E/S do processo","Archivo abierto + E/S del proceso")};
+  const evidence={client:t("Möglicher mergerfs-Client","Possible mergerfs client","Client mergerfs possible","Possível cliente mergerfs","Posible cliente mergerfs"),both:t("Dienst + Prozess","Service + process","Service + processus","Serviço + processo","Servicio + proceso"),group:t("Laufwerks-I/O","Drive I/O","E/S disque","E/S do disco","E/S de disco"),fd:t("Offene Datei + Prozess-I/O","Open file + process I/O","Fichier ouvert + E/S du processus","Ficheiro aberto + E/S do processo","Archivo abierto + E/S del proceso")};
   const source=([k,c,kind,n,app])=>{
    const title=n?"Docker · "+n:app?"AppData · "+app:k==="—"?"":k;
    return [title,c].filter(Boolean).join(" / ")+" ("+evidence[kind]+")";
@@ -872,12 +893,12 @@ function renderWakeAudit(root,log){
   function draw(){
    area.replaceChildren();
    const entries=first.filter(e=>!wakeDrive||e.device===wakeDrive);
-   table(area,[t("Zeitpunkt","Time","Heure","Hora","Hora"),t("Laufwerk","Drive","Disque","Disco","Disco"),t("Vorher","Before","Avant","Antes","Antes"),t("Erste I/O","First I/O","Première E/S","Primeira E/S","Primera E/S"),t("Mögliche Auslöser","Possible triggers","Causes possibles","Causas possíveis","Posibles causas")],entries.map(e=>{
+   table(area,[t("Zeitpunkt","Time","Heure","Hora","Hora"),t("Laufwerk","Drive","Disque","Disco","Disco"),t("Vorher","Before","Avant","Antes","Antes"),gap,t("Erste I/O","First I/O","Première E/S","Primeira E/S","Primera E/S"),t("Mögliche Auslöser","Possible triggers","Causes possibles","Causas possíveis","Posibles causas")],entries.map(e=>{
     const candidates=e.sources.map(source);
     if(e.local)candidates.unshift("Disk Monitor · "+reason[e.local[0]]+" · "+op[e.local[1]]);
     const state=e.status==="STANDBY"?"Standby":e.status==="STANDBY_ESTIMATED"?t("Standby geschätzt","Estimated standby","Veille estimée","Espera estimada","Reposo estimado"):t("Ruhe","Idle","Inactif","Inativo","Inactivo");
     const mode=e.read&&e.write?"R + W":e.read?t("Lesen","Read","Lecture","Leitura","Lectura"):e.write?t("Schreiben","Write","Écriture","Escrita","Escritura"):"I/O";
-    return [new Date(e.ts*1000).toLocaleString(locale()),e.device,state+" · "+fmt(e.idle/60,1)+" min",mode,candidates.join("  •  ")||t("Unbekannt","Unknown","Inconnu","Desconhecido","Desconocido")];
+    return [new Date(e.ts*1000).toLocaleString(locale()),e.device,e.v?(e.transition?transition:state):legacy+" · "+state,fmt(e.idle/60,1)+" min",mode,candidates.join("  •  ")||t("Unbekannt","Unknown","Inconnu","Desconhecido","Desconocido")];
    }));
   }
   filter.onchange=()=>{wakeDrive=filter.value;draw()};area.className="wake-first";draw();

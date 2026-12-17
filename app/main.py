@@ -4061,6 +4061,10 @@ def update_process_access():
             or wchar_delta > 0
         )
 
+        # Reuse logical traffic from this poll for potential FUSE clients.
+        if rchar_delta or wchar_delta:
+            process_io_previous[pid]["logical"] = rchar_delta + wchar_delta
+
         if not has_process_io:
             continue
 
@@ -4798,7 +4802,7 @@ async def monitor_disks():
         # been sampled. This never opens the files on the monitored disks.
         update_process_access()
         wake_audit.monitor(current_devices,previous_stats,HOST_PROC,SYS_BLOCK.parent,
-                           current_process_access,display_process_access)
+                           current_process_access,display_process_access,process_io_previous)
 
         update_resource_usage()
 

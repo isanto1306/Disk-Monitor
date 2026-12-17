@@ -9,6 +9,47 @@ from app import wake_audit as w
 
 
 class FirstIO(unittest.TestCase):
+    def test_one_event_per_transition_and_minute_pattern(self):
+        self.sample(0,0)
+        w.standby("sda","ACTIVE")
+        events=[]
+        for t in range(1,601):
+            w.standby("sda","STANDBY")
+            e=self.sample(t,t//60)
+            if e:
+                events.append(e)
+        self.assertEqual(len(events),1)
+        self.assertTrue(events[0]["transition"])
+        self.assertEqual(w.summary(events,0)[0]["period"],60)
+        w.standby("sda","ACTIVE")
+        w.standby("sda","STANDBY")
+        self.assertTrue(self.sample(601,11)["transition"])
+        w.standby("sda","ACTIVE")
+        w.standby("sda","STANDBY")
+        w.standby("sda","ACTIVE")
+        self.assertIsNone(self.sample(602,12))
+
+    def test_history(self):
+        rows=[dict(ts=t,device="sdi",status="STANDBY",sources=[["mergerfs.service","","group",None,None]]) for t in (0,59,120,180)]
+        r=w.summary(rows,0)[0]
+        self.assertEqual((r["legacy"],r["transitions"],r["period"]),(4,0,60))
+        self.assertIsNone(w.cadence([0,5,10,15]))
+        self.assertIsNone(w.cadence([0,25,103,145]))
+
+    def test_merger_hint(self):
+        with tempfile.TemporaryDirectory() as root:
+            proc=Path(root)
+            pid=proc/"9"
+            (pid/"fdinfo").mkdir(parents=True)
+            (pid/"mountinfo").write_text("12 2 0:1 / /private rw - fuse.mergerfs mergerfs rw")
+            (pid/"fdinfo/3").write_text("mnt_id: 12")
+            (pid/"comm").write_text("photos")
+            (pid/"cgroup").write_text("0::/system.slice/photos.service")
+            traffic={"9":{"logical":256}}
+            self.assertEqual(list(w.merger_clients(proc,traffic,set())),[["photos.service","photos","client"]])
+            (pid/"fdinfo/3").write_text("mnt_id: 11")
+            self.assertFalse(list(w.merger_clients(proc,traffic,set())))
+
     def setUp(self):
         w._states.clear()
 
@@ -27,6 +68,7 @@ class FirstIO(unittest.TestCase):
         self.sample(0,0)
         w.standby("sda","STANDBY_ESTIMATED")
         self.assertEqual(self.sample(1,1)["status"],"STANDBY_ESTIMATED")
+        w.standby("sda","ACTIVE")
         w.standby("sda","STANDBY")
         self.assertEqual(self.sample(2,2)["status"],"STANDBY")
         for t,n,seq in [(3,3,"11"),(4,0,"11"),(100,5,"11")]:

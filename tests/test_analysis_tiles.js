@@ -19,6 +19,9 @@ const script=fs.readFileSync(require("path").join(__dirname,"../static/system-an
 eval(script.replace("labels();\n})();",`labels();
 for(const language of ["de","en","pt","fr","es"]){
  document.documentElement.lang=language;
+ const sample16=new Element();
+ renderWakeAudit(sample16,{count:0,wakes:0,events:[],summary:[{device:"sdi",period:60,events:1,transitions:1,quiet:0,estimated:0,legacy:0,top:[["mergerfs.service",1]]}],first:[{v:16,transition:true,ts:999,device:"sdi",status:"STANDBY",idle:302,read:400,sources:[["test.service","photos","client",null,null]]}]});
+ assert(JSON.stringify(sample16).includes("≈ 60 s") && JSON.stringify(sample16).includes("mergerfs.service × 1") && JSON.stringify(sample16).includes("test.service"));
  const sample12=new Element();renderWakeAudit(sample12,{count:0,wakes:0,events:[],first:[{ts:999,device:"sde",status:"STANDBY",idle:302,read:400,sources:[["Docker abc","ffmpeg","both","plex",null]]}]});assert(JSON.stringify(sample12).includes("Docker · plex"));
  const sample11=new Element();renderWakeAudit(sample11,{wakes:1,count:2,events:[[1711000000,"sda","first-install","dd"],[1711000100,"sdb","manual-refresh","smart"]]});assert(JSON.stringify(sample11).includes("sda"));
  const sample5=new Element(),id5="Docker b05e32d67418"; renderActivity(sample5,{devices:{md0:{[id5]:[3,4]}},names:{},docker:"missing",apps:{[id5]:"my-plex"},hints:{[id5]:"run.sh"},events:[],threshold:20,count:0},{});assert(JSON.stringify(sample5).includes("AppData · my-plex"));assert(!JSON.stringify(sample5).includes("run.sh"));

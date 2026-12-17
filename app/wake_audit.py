@@ -1,4 +1,5 @@
 """Track issued operations and passive first-I/O observations separately."""
+from collections import Counter, deque
 import logging
 import sqlite3
 import time
@@ -34,7 +35,7 @@ def record(device, reason, operation):
 def history(cutoff):
     try:
         if not DB.exists():
-            return {"count":0,"wakes":0,"events":[]}
+            return {"count":0,"wakes":0,"events":[],"summary":summary([],cutoff)}
         db = sqlite3.connect(DB.as_uri()+"?mode=ro", uri=True, timeout=2)
         try:
             count,wakes = db.execute("SELECT COUNT(*),COUNT(CASE WHEN operation='dd' THEN 1 END) FROM attempts WHERE ts>=?",(cutoff,)).fetchone()
@@ -42,7 +43,7 @@ def history(cutoff):
             first=[]
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='first_io'").fetchone():
                 first=[json.loads(r[0]) for r in db.execute("SELECT payload FROM first_io WHERE ts>=? ORDER BY ts DESC LIMIT 100",(cutoff,))]
-            return {"count":count,"wakes":wakes,"events":rows,"first":first}
+            return {"count":count,"wakes":wakes,"events":rows,"first":first,"summary":summary(first,cutoff)}
         finally:
             db.close()
     except (OSError,sqlite3.Error,ValueError):
@@ -60,10 +61,52 @@ def standby(device, status):
         return
     with _lock:
         item = _states.get(device)
-        if item and status=="ACTIVE" and item["status"]=="STANDBY_ESTIMATED":
-            item["status"]=None
-        elif item and status!="ACTIVE" and item["status"]!="STANDBY":
-            item["status"] = status
+        if not item:
+            return
+        if status=="ACTIVE":
+            item.update(reported=status,status=None)
+        elif item["reported"] in (None,"ACTIVE"):
+            item.update(status=status,reported=status,transition=item["reported"]=="ACTIVE")
+        elif status=="STANDBY" and item["status"]=="STANDBY_ESTIMATED":
+            item.update(status=status,reported=status)
+
+
+def cadence(times):
+    # Three consecutive similar gaps between distinct bursts, not polling ticks.
+    gaps=[round(b-a) for a,b in zip(times,times[1:])]
+    hits=Counter()
+    for a,b,c in zip(gaps,gaps[1:],gaps[2:]):
+        mid=sorted((a,b,c))[1]
+        if mid>=15 and max(abs(mid-a),abs(mid-c))<=max(2,mid*.05):
+            hits[mid]+=1
+    return hits.most_common(1)[0][0] if hits else None
+
+
+def summary(first,cutoff):
+    with _lock:
+        recent={d:[t for t in s["bursts"] if t>=cutoff] for d,s in _states.items()}
+    result=[]
+    for d in sorted(set(recent)|{e["device"] for e in first}):
+        rows=[e for e in first if e["device"]==d]
+        period=cadence(recent.get(d,[])) or cadence(sorted(e["ts"] for e in rows))
+        if not rows and not period:
+            continue
+        counts=Counter()
+        for e in rows:
+            labels=set()
+            for group,comm,kind,name,app in e.get("sources",[]):
+                if kind=="client":
+                    continue
+                label=name or app or (group if group!="—" else comm)
+                if label:
+                    labels.add(label)
+            counts.update(sorted(labels))
+        result.append(dict(device=d,period=period,events=len(rows),
+            transitions=sum(e.get("transition",False) for e in rows),
+            estimated=sum(e.get("v")==16 and e["status"]=="STANDBY_ESTIMATED" for e in rows),
+            quiet=sum(e.get("v")==16 and e["status"]=="idle" for e in rows),
+            legacy=sum("v" not in e for e in rows),top=counts.most_common(3)))
+    return result
 
 
 def observe(device, stats, now):
@@ -73,24 +116,44 @@ def observe(device, stats, now):
             _states.pop(device,None)
             return
         values = tuple(stats[k] for k in ("reads","writes","sectors_read","sectors_written"))
-        item = dict(seq=stats["seq"],values=values,stamp=now,last=now,status=None)
+        item = dict(seq=stats["seq"],values=values,stamp=now,last=now,status=None,reported=None,bursts=deque(maxlen=128),transition=False)
         _states[device] = item
         if not previous or previous["seq"]!=item["seq"] or not 0<now-previous["stamp"]<=5:
             return
         change = [a-b for a,b in zip(values,previous["values"])]
         if min(change)<0:
             return
+        item.update(reported=previous["reported"],bursts=previous["bursts"],transition=previous["transition"])
         if not any(change):
             item.update(last=previous["last"],status=previous["status"])
             return
         idle=now-previous["last"]
+        if idle>=15:
+            item["bursts"].append(stats["timestamp"])
         if not previous["status"] and idle<QUIET:
             return
-        return dict(ts=stats["timestamp"],device=device,idle=int(idle),
+        return dict(v=16,transition=previous["status"]=="STANDBY" and previous["transition"],ts=stats["timestamp"],device=device,idle=int(idle),
                     status=previous["status"] or "idle",read=change[2]*512,write=change[3]*512)
 
 
-def discover(event,proc,sys,physical,display):
+def merger_clients(proc,traffic,seen):
+    # Only procfs descriptors. Never open a mount point or resolve a file.
+    budget=[768]
+    ranked=sorted(((row["logical"],str(pid)) for pid,row in traffic.items()
+                   if row.get("logical") and str(pid) not in seen),reverse=True)
+    for _,pid in ranked[:16]:
+        if budget[0]<=0:
+            break
+        folder=proc/pid
+        if not io.io_diagnosis.opened(folder,io.io_diagnosis.mounts(folder),budget):
+            continue
+        group=io.label(io.owner(io.read(folder/"cgroup")))
+        comm=(io.read(folder/"comm") or "").strip()[:64]
+        if comm and not comm.startswith("mergerfs") and group!="mergerfs.service":
+            yield [group,comm,"client"]
+
+
+def discover(event,proc,sys,physical,display,traffic=None):
     device=event["device"]
     names,apps=io.last_labels
     groups={}
@@ -135,7 +198,10 @@ def discover(event,proc,sys,physical,display):
     candidates=[x for x in candidates if x[2]=="both"]+[
         [k,"","group"] for k in sorted(groups,key=groups.get,reverse=True) if k not in matched
     ]+[x for x in candidates if x[2]=="fd"]
-    event["sources"]=[[k,c,kind,names.get(k),apps.get(k)] for k,c,kind in candidates[:5]]
+    candidates=candidates[:5]
+    if traffic and any(k=="mergerfs.service" or c.startswith("mergerfs") for k,c,_ in candidates):
+        candidates.extend(list(merger_clients(proc,traffic,seen))[:3])
+    event["sources"]=[[k,c,kind,names.get(k),apps.get(k)] for k,c,kind in candidates]
     return event
 
 
@@ -155,7 +221,7 @@ def persist(event):
         db.close()
 
 
-def monitor(devices,stats,proc,sys,physical,display):
+def monitor(devices,stats,proc,sys,physical,display,traffic=None):
     try:
         now=time.monotonic()
         with _lock:
@@ -170,6 +236,6 @@ def monitor(devices,stats,proc,sys,physical,display):
                 continue
             if io.read(sys/"block"/d/"queue/rotational")=="0" and not event["status"].startswith("STANDBY"):
                 continue
-            persist(discover(event,proc,sys,physical,display))
+            persist(discover(event,proc,sys,physical,display,traffic))
     except Exception:
         LOG.exception("First I/O observation failed")
