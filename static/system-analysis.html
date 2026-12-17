@@ -146,8 +146,6 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 #saDetail .sa-tablewrap{scrollbar-width:thin}
 #saDetail .sa-tablewrap::-webkit-scrollbar{display:block;height:5px}
 #saDetail select{max-width:100%}
-#saProfile>h3{display:none}
-#saDetail #saProfile{padding:0;margin:0;border:0}
 #saDialog:has(#saDetail[open]) #saScroll{overflow:hidden}
 </style>
 <script id="disk-monitor-system-analysis-script">
@@ -161,7 +159,7 @@ button.setAttribute("aria-haspopup","dialog");
 button.innerHTML='<svg viewBox="0 1 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>';
 header.insertBefore(button,document.getElementById("settingsButton"));
 const dialog=document.createElement("dialog");dialog.id="saDialog";
-dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-toolbar"><div id="saPeriod" class="sa-choices" role="group"></div><span id="saStatus" role="status" class="sa-detail"></span><div class="sa-actions"><button id="saMap" type="button" hidden></button><button id="saReport" type="button"></button><button id="saRefresh" type="button"></button></div></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section hidden id="saProfile" class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><div id="saMode" class="sa-choices" role="group"></div><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
+dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-toolbar"><div id="saPeriod" class="sa-choices" role="group"></div><span id="saStatus" role="status" class="sa-detail"></span><div class="sa-actions"><button id="saMap" type="button" hidden></button><button id="saReport" type="button"></button><button id="saRefresh" type="button"></button></div></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section id="saProfile" class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><div id="saMode" class="sa-choices" role="group"></div><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
 document.body.append(dialog);
 const $=id=>document.getElementById(id);
 const lang=()=> (document.documentElement.lang||"en").toLowerCase().split("-")[0];
@@ -1101,15 +1099,11 @@ function renderContent(){
  function cost(wh){if(!Number.isFinite(wh)||!Number.isFinite(price))return "—";try{return "≈ "+new Intl.NumberFormat(locale(),{style:"currency",currency}).format(wh/1000*price)}catch(_){return "—"}}
  table(energy,[tr("Komponente","Component"),"Wh","kWh",tr("Kosten","Cost")],[[tr("CPU-Package (RAPL, unvalidiert)","CPU package (RAPL, unvalidated)"),fmt(data.totals.package_wh),fmt(Number.isFinite(data.totals.package_wh)?data.totals.package_wh/1000:null,4),cost(data.totals.package_wh)],...Object.entries(data.ram_sources||{}).filter(([k])=>k!=="legacy").map(([k,wh])=>["RAM · "+origin(k),fmt(wh),fmt(wh/1000,4),cost(wh)])]);
  energy.append(el("p","sa-note",tr("Nur erfasste Intervalle, keine Hochrechnung. Kein Gesamtverbrauch des NAS; Sensorbereiche können sich überschneiden. RAPL und Zenpower können abweichen.","Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.")+" · "+unit(data.coverage_seconds/3600,"h")));
- const svc=panel(root,tr("Systemdienste","System services"));
- table(svc,[tr("Dienst","Service"),"CPU %","Ø CPU %","Max CPU %","RAM MiB","Max RAM MiB","Swap MiB"],Object.entries(data.services||{}).map(([k,v])=>{const x=r.services?.[k]||{}, mib=z=>Number.isFinite(z)?fmt(z/1048576,1):"—";return [k,fmt(x.cpu,3),fmt(v.cpu?.avg,3),fmt(v.cpu?.max,3),mib(x.ram),mib(v.ram?.max),mib(x.swap)]}));
- svc.append(el("p","sa-note",tr("Fehlende Werte: Host-cgroup nicht verfügbar. RAM enthält ggf. Dateicache.","Missing values: host cgroup unavailable. RAM can include file cache.")));
  const panels=el("div");
  const launchers=el("div","sa-grid sa-launchers");
  root.append(launchers);
- buildDetails(panels,r,hw,mods);
- const profilePanel=panel(panels,$("saProfileTitle").textContent);
- profilePanel.isProfile=true;
+ buildDetails(panels,r);
+ renderLowerPanels(root,r,hw,mods);
  let found=false;
  for(const section of Array.from(panels.children)){
    const heading=section.children[0],title=heading.firstChild.textContent;
@@ -1129,44 +1123,38 @@ detailClose.type="button";detailClose.onclick=()=>detailBox.close();
 dialog.append(detailBox);
 let activeTitle="",returnTile;
 detailBox.addEventListener("close",()=>{
- parkProfile();activeTitle="";detailBox.replaceChildren();
+ activeTitle="";detailBox.replaceChildren();
  if(dialog.open)returnTile?.focus({preventScroll:true});
  returnTile=null;
 });
-function parkProfile(){
- const profile=$("saProfile");
- if(!profile.hidden){profile.hidden=true;$("saScroll").append(profile)}
-}
 function openDetail(tile,section,title){
- parkProfile();
  const offset=detailBox.open?detailBox.lastElementChild.scrollTop:0;
  const heading=section.children[0];heading.id="saDetailTitle";
  detailClose.setAttribute("aria-label",$("saClose").getAttribute("aria-label"));
  detailHead.replaceChildren(heading,detailClose);
  section.tabIndex=0;
  detailBox.replaceChildren(detailHead,section);
- if(section.isProfile){
-   const profile=$("saProfile");section.append(profile);profile.hidden=false;
- }
  activeTitle=title;returnTile=tile;
  if(!detailBox.open){detailBox.showModal();detailClose.focus()}else section.focus({preventScroll:true})
  section.scrollTop=offset;
 }
-function buildDetails(root,r,hw,mods){
+function buildDetails(root,r){
  root.symbol="M12 2L3 6v6q0 6 9 10 9-4 9-10V6z M8 12l3 3 5-6";
  renderWakeAudit(root,data.wakeAudit);
  root.symbol="M8 3h8v6H8z M2 16h8v5H2z M14 16h8v5h-8z M12 9v4 M6 16v-3h12v3";
  renderNetwork(root,data.network,r);
  root.symbol="M2 12h5l3-9 4 18 3-9h5";
  renderActivity(root,data.activity,r.activity,data.diagnosis,data.network?.labels);
- root.symbol="M3 5h18v14H3z M10 9l5 3-5 3z";
+}
+function renderLowerPanels(root,r,hw,mods){
+ const svc=panel(root,tr("Systemdienste","System services"));
+ table(svc,[tr("Dienst","Service"),"CPU %","Ø CPU %","Max CPU %","RAM MiB","Max RAM MiB","Swap MiB"],Object.entries(data.services||{}).map(([k,v])=>{const x=r.services?.[k]||{}, mib=z=>Number.isFinite(z)?fmt(z/1048576,1):"—";return [k,fmt(x.cpu,3),fmt(v.cpu?.avg,3),fmt(v.cpu?.max,3),mib(x.ram),mib(v.ram?.max),mib(x.swap)]}));
+ svc.append(el("p","sa-note",tr("Fehlende Werte: Host-cgroup nicht verfügbar. RAM enthält ggf. Dateicache.","Missing values: host cgroup unavailable. RAM can include file cache.")));
  const ff=panel(root,tr("FFmpeg-Zuordnung (aktuell)","FFmpeg ownership (current)"));
  table(ff,[tr("Gruppe","Group"),tr("Prozesse","Processes")],Object.entries(r.ffmpeg_groups||{}).map(([k,v])=>[k,String(v)]));
- root.symbol="M3 14l3-10h12l3 10v6H3z M3 14h18 M16 17h2";
  const disks=panel(root,tr("Datenträger-I/O (aktuell)","Disk I/O (current)"));
  table(disks,[tr("Laufwerk","Disk"),tr("Lesen MiB/s","Read MiB/s"),tr("Schreiben MiB/s","Write MiB/s"),tr("Aktiv %","Busy %"),tr("Wartezeit ms","Await ms"),tr("Warteschlange","Queue")],Object.entries(r.disks||{}).map(([k,v])=>[k,fmt(v.read_mib_s),fmt(v.write_mib_s),fmt(v.busy_pct),fmt(v.await_ms),fmt(v.queue)]));
  disks.append(el("p","sa-note",tr("Kernel-Zähler, keine SMART-Abfragen. RAID und Mitgliedslaufwerke nicht addieren.","Kernel counters, no SMART requests. Do not add RAID and member drives.")));
- root.symbol="M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3";
  const sensors=panel(root,tr("Hardware-Sensoren (Momentaufnahme)","Hardware sensors (snapshot)"));
  table(sensors,[tr("Sensor","Sensor"),tr("Wert","Value")],Object.entries(r.sensors||{}).map(([k,v])=>[k,unit(v,k.endsWith("°C")?"°C":k.endsWith(" RPM")?"RPM":"W")]));
  hardwarePanel(root,word("board"),[{part:hw.board}],true);

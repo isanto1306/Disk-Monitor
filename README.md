@@ -4,6 +4,10 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
+## Beta 14 — Compact diagnostics
+
+Only the seven diagnostics from Standby protection through I/O peaks open as tiles. System services, FFmpeg, disk activity, sensors, hardware and the RAM power profile appear inline again, directly below the tiles.
+
 ## Beta 13 — System analysis layout
 
 The overview keeps the metrics, charts, energy summary and system services visible. Open individual tiles below System services for standby protection, interfaces, TCP, Docker networks, I/O diagnostics, hardware and RAM power settings. Close a detail with Escape or × to return to the same position. Automatic refresh pauses while a detail is open. No monitoring or disk access changes.
@@ -77,7 +81,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.13`
+- Frontend: `0.32.108-beta.14`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

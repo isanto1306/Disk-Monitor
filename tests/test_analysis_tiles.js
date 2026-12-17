@@ -31,11 +31,17 @@ data.network={links:{eth0:[1000,1,1,1,1,1]},hours:[],peers:[],names:{},labels:{}
 data.diagnosis={episodes:[],tools:[],services:[],media:[],clients:[]};
 data.activity={devices:{md0:{plex:[3,4]}},events:[],threshold:20,count:0};
 nodes.saScroll=new Element();nodes.saScroll.scrollTop=720;dialog.open=true;render();
-let tiles=()=>nodes.saContent.children.at(-1).children;
-assert.equal(tiles().length,15);
+let tiles=()=>nodes.saContent.children.find(n=>n.className==="sa-grid sa-launchers").children;
+assert.equal(tiles().length,7);
 if(language==='de')console.log(tiles().map(t=>t.children[1].textContent));
-assert.equal(nodes.saContent.children.at(-2).children[0].textContent,tr("Systemdienste","System services"));
-for(let i=0;i<15;i++){
+const items=nodes.saContent.children;
+const lower=items.slice(items.findIndex(n=>n.children===tiles())+1);
+assert.deepEqual(lower.map(n=>n.children[0].textContent),[
+ tr("Systemdienste","System services"),tr("FFmpeg-Zuordnung (aktuell)","FFmpeg ownership (current)"),
+ tr("Datenträger-I/O (aktuell)","Disk I/O (current)"),tr("Hardware-Sensoren (Momentaufnahme)","Hardware sensors (snapshot)"),
+ word("board"),"CPU","GPU",word("modules")]);
+assert(fs.readFileSync(require("path").join(__dirname,"../static/system-analysis.html"),"utf8").includes('<section id="saProfile" class="sa-panel">'));
+for(let i=0;i<7;i++){
  const tile=tiles()[i];tile.onclick();assert(detailBox.open);
  assert.equal(activeTitle,tile.children[1].textContent);
  detailBox.lastElementChild.scrollTop=55;
@@ -44,5 +50,5 @@ for(let i=0;i<15;i++){
  detailClose.onclick();detailBox.onclose();assert(!detailBox.open);
 }
 }
-console.log("15 tiles x 5 languages OK");
+console.log("7 tiles x 5 languages OK");
 })();`))
