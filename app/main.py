@@ -4797,6 +4797,8 @@ async def monitor_disks():
         # /host/proc is inspected only after the disk counters have
         # been sampled. This never opens the files on the monitored disks.
         update_process_access()
+        wake_audit.monitor(current_devices,previous_stats,HOST_PROC,SYS_BLOCK.parent,
+                           current_process_access,display_process_access)
 
         update_resource_usage()
 
@@ -5782,6 +5784,7 @@ def set_usb_runtime_power_state(
     ):
         return
 
+    wake_audit.standby(device,status)
     usb_runtime_power_state[
         device
     ] = {
@@ -10554,6 +10557,7 @@ def get_disks():
                 )
         )
 
+        wake_audit.standby(device,power_state.get("status"))
         smart = get_smart_data(
             device,
             disk_type,

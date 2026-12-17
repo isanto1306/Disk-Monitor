@@ -183,7 +183,12 @@ def tasks(proc, previous, paths, representatives=None, capture=None):
     return counters,leaders,active[:8],stalled[:8],len(stalled)
 
 
+baselines = ()
+last_labels = ({}, {})
+
+
 def collect(proc, sys, current, previous, row):
+    global baselines,last_labels
     cg = sys/"fs/cgroup"
     paths = set()
     for pattern in ("system.slice/*.service","system.slice/docker-*.scope","docker/*"):
@@ -244,6 +249,8 @@ def collect(proc, sys, current, previous, row):
         if hint and label(owner(read(pid/"cgroup"))) == key:
             apps[key] = hint
     current["appdata"] = apps
+    last_labels = names,apps
+    baselines = ((row["ts"],devices,counters),)+baselines[:1] if "ts" in row else ()
     data["apps"] = {k:apps[k] for k in used if k in apps}
     data["names"] = {k:names[k] for k in used if k in names}
     return data

@@ -4,7 +4,15 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
-## Beta 11 — Standby protection and wake audit
+## Beta 12 — First access after standby or inactivity
+
+System Analysis → Standby protection shows the most recent 100 first-access events in the selected period, filterable by drive. The monitor reuses block counters and previously observed standby states. If no standby indication is available, a rotational disk with five minutes of observed inactivity gets an idle label only. Device sequence numbers are required. No extra SMART or media reads are scheduled. This cannot detect a spin-up without a block transfer.
+
+Possible sources include contemporaneous service or Docker I/O on that device, a process with a matching open descriptor and changing I/O counters, or both. Service deltas use a pre-event cgroup snapshot. Multiple sources can overlap. A nearby Disk Monitor command is identified separately. Short-lived processes, buffering, mergerFS, hardware bridges and missing counters can prevent attribution. These signals do not prove which command woke the physical drive.
+
+The local audit stores device and process identifiers and available container names, without target paths. Old entries are pruned on new events after 90 days. The report includes up to 20 recent observations using its existing pseudonyms.
+
+## Standby protection and wake audit
 
 **Initial setup still intentionally wakes drives.** Starting with a fresh empty cache triggers a complete SMART check and initial capacity scan. Keep the existing cache mounted during upgrades. Manual SMART checks and confirmed benchmarks may also wake drives.
 
@@ -65,7 +73,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.11`
+- Frontend: `0.32.108-beta.12`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 
