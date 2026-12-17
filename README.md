@@ -4,7 +4,15 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
-## Beta 7 — Passive network analysis
+## Beta 8 — I/O diagnosis and media activity
+
+System Analysis groups adjacent minute samples into episodes for I/O pressure or wait at 20% or above, observed Plex scanner processes, mergerFS transfers and ZimaOS Files, Movies and Photos. Service episodes use a 1 MiB per device per interval threshold or a detected media tool for the three ZimaOS services. Duration is sampled coverage. The most recent 200 completed episodes and active episodes are retained in each response. Full-period service totals and peak process counts are separate.
+
+An episode shows the leading I/O transfers, processes sampled in D state, TCP uploads, and possible drive bottlenecks. A candidate is the service with the most measured bytes on a drive at least 90% busy, ranked by the number of such intervals. This is evidence of overlap only. Plex scanner presence cannot establish the precise job or whether playback took place.
+
+During mergerFS activity the sampler checks host proc metadata for open file descriptors matching mergerFS mount IDs. It checks up to 32 candidate processes and 1536 descriptors per minute, with at most 192 per process. No filenames or command lines are retained. An open handle indicates a possible client. Short jobs, cached reads and inaccessible processes can be missed. Exact per-client attribution of backend bytes is unavailable. Older records cannot supply missing handle data.
+
+## Passive network analysis
 
 System Analysis samples network counters every minute. Interface link speed, most recent rates, maximum interval rates, totals and hourly I/O pressure are shown separately from TCP and container statistics. No external speed test or network scan runs. Existing host networking and proc/sys mounts are required.
 
@@ -35,7 +43,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.7`
+- Frontend: `0.32.108-beta.8`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

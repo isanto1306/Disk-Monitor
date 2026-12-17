@@ -683,8 +683,9 @@ function renderNetwork(root,n,last){
  }
 }
 
+let diagType="io",diagKey="";
 let ioDevice="",ioTime="";
-function renderActivity(root,a,last){
+function renderActivity(root,a,last,diag,labels={}){
  if(!a)return;
  const t=(de,en,fr,pt,es)=>({de,en,fr,pt,es}[lang()]||en);
  const bytes=n=>{let i=0;while(n>=1024&&i<5){i++;n/=1024}return fmt(n,i?2:0)+" "+["B","KiB","MiB","GiB","TiB","PiB"][i]};
@@ -704,6 +705,51 @@ function renderActivity(root,a,last){
   const field=el("label","sa-note",title+" "),s=el("select");s.style.maxWidth="100%";
   for(const [key,text] of items){const o=el("option","",text);o.value=key;s.append(o)}
   s.value=value;s.onchange=()=>change(s.value);field.append(s);box.append(field);
+ }
+ if(diag){
+  const block=panel(root,t("I/O-Diagnose und Medienaktivität","I/O diagnosis and media activity","Diagnostic E/S et activité multimédia","Diagnóstico de E/S e atividade multimédia","Diagnóstico de E/S y actividad multimedia"));
+  const typ=k=>k==="io"?t("I/O-Spitze","I/O peak","Pic E/S","Pico de E/S","Pico de E/S"):k==="plex"?"Plex Media Scanner":k;
+  const time=ts=>new Date(ts*1000).toLocaleString(locale(),{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+  const proc=t("Prozess","Process","Processus","Processo","Proceso"),obs=t("Messungen","Samples","Mesures","Medições","Mediciones");
+  const detail=el("div"),pick=el("div");
+  const entries=diag.episodes;
+  const key=e=>e.kind+"-"+e.start;
+  const clean=k=>name(k)?.value||k;
+  if(entries.length){
+   const types=[...new Set(entries.map(e=>e.kind))];
+   if(!types.includes(diagType))diagType=types.includes("io")?"io":types[0];
+   function describe(e){
+    detail.replaceChildren();
+    note(detail,time(e.start)+" – "+time(e.end)+" · ≈ "+fmt(e.seconds/60,1)+" min · "+e.samples+" "+obs+(e.ongoing?t(" · zuletzt aktiv"," · active at last sample"," · actif au dernier relevé"," · ativo na última medição"," · activo en la última medición"):""));
+    note(detail,"Max PSI full "+fmt(e.psi,2)+" % · Max iowait "+fmt(e.wait,2)+" % · Plex Media Scanner "+e.scans+" / "+e.samples);
+    const reason=e.candidates[0];
+    if(reason){
+     const [d,k,count]=reason;
+     note(detail,t("Möglicher Engpass","Possible bottleneck","Goulot possible","Possível gargalo","Posible cuello de botella")+" · "+d+" ≥ 90 % · "+t("Größtes Datenvolumen auf diesem Laufwerk","Largest transfer on this drive","Volume dominant sur ce disque","Maior volume neste disco","Mayor volumen en este disco")+" · "+clean(k)+" ("+count+" / "+e.samples+")");
+    }else note(detail,t("Kein eindeutiger Laufwerksengpass erkennbar.","No clear drive bottleneck detected.","Aucun goulot évident.","Sem gargalo evidente.","Sin cuello de botella evidente."));
+    if(e.io.length)table(detail,[heads[0],heads[1],t("Zugriff","Access","Accès","Acesso","Acceso"),t("Daten","Data","Données","Dados","Datos")],e.io.map(([d,k,op,b])=>[d,name(k),heads[op==="r"?2:3],bytes(b)]));
+    if(e.clients.length)table(detail,["mergerFS · "+heads[1],proc,t("Offene Handles","Open handles","Fichiers ouverts","Ficheiros abertos","Archivos abiertos")+" · "+obs],e.clients.map(([k,c,v])=>[name(k),c,v]));
+    if(e.blocked.length)table(detail,[t("Wartend (D)","Waiting (D)","En attente (D)","Em espera (D)","En espera (D)"),proc,obs],e.blocked.map(([k,c,v])=>[name(k),c,v]));
+    if(e.peers.length)table(detail,["TCP · IP",t("Gesendet","Sent","Envoyé","Enviado","Enviado")],e.peers.map(([ip,v])=>[(labels[ip]?labels[ip]+" · ":"")+ip,bytes(v)]));
+    if(e.coverage<e.samples||e.limited)note(detail,t("Unvollständige Prozess- oder mergerFS-Stichproben.","Incomplete process or mergerFS samples.","Relevés de processus ou mergerFS incomplets.","Amostras de processos ou mergerFS incompletas.","Muestras de procesos o mergerFS incompletas."));
+   }
+   function pickType(value){
+    diagType=value;pick.replaceChildren();
+    const list=entries.filter(e=>e.kind===value);
+    if(!list.some(e=>key(e)===diagKey))diagKey="";
+    function display(v){diagKey=v;describe(list.find(e=>key(e)===v)||list[0])}
+    choose(pick,t("Zeitraum","Interval","Intervalle","Intervalo","Intervalo"),[["",t("Neuester","Latest","Dernier","Último","Último")],...list.map(e=>[key(e),time(e.start)+" – "+time(e.end)+" · "+fmt(e.seconds/60,0)+" min"])],diagKey,display);
+    display(diagKey);
+   }
+   choose(block,t("Aktivität","Activity","Activité","Atividade","Actividad"),types.map(k=>[k,typ(k)]),diagType,pickType);
+   block.append(pick,detail);pickType(diagType);
+   note(block,t("Minutenstichproben. Wartezustand und offene mergerFS-Dateien belegen keine Ursache. Zeiten sind Näherungen.","Minute samples. Waiting and open mergerFS files do not establish cause. Times are approximate.","Relevés par minute. Attente et fichiers mergerFS ouverts ne prouvent pas la cause. Horaires approximatifs.","Amostras por minuto. Espera e ficheiros mergerFS abertos não provam a causa. Horas aproximadas.","Muestras por minuto. La espera y los archivos mergerFS abiertos no prueban la causa. Horas aproximadas.")+" · "+entries.length+" / "+diag.count);
+  }else note(block,t("Noch keine auffällige Aktivität.","No activity detected yet.","Aucune activité détectée.","Sem atividade detetada.","Sin actividad detectada."));
+  if(diag.services.length)table(block,[heads[1],heads[0],heads[2],heads[3],"I/O ≥ 20 % · "+obs],diag.services.map(([k,d,x,y,n])=>[k,d,bytes(x),bytes(y),n]));
+  if(diag.tools.length){
+   note(block,t("Prozesse im gewählten Gesamtzeitraum. Prozess- und Laufwerkswerte nicht addieren.","Processes over the full period. Do not add process and drive totals.","Processus sur la période. Ne pas additionner processus et disques.","Processos no período. Não somar processos e discos.","Procesos del periodo. No sumar procesos y discos."));
+   table(block,[heads[1],proc,"Max","Max D",heads[2],heads[3],obs],diag.tools.map(([k,c,m,d,x,y,n,v])=>[name(k),c==="service"?heads[1]:c,m,d,v?bytes(x):"—",v?bytes(y):"—",n]));
+  }
  }
  const drives=Object.keys(a.devices).sort();
  if(drives.length){
@@ -787,7 +833,7 @@ function renderContent(){
  table(energy,[tr("Komponente","Component"),"Wh","kWh",tr("Kosten","Cost")],[[tr("CPU-Package (RAPL, unvalidiert)","CPU package (RAPL, unvalidated)"),fmt(data.totals.package_wh),fmt(Number.isFinite(data.totals.package_wh)?data.totals.package_wh/1000:null,4),cost(data.totals.package_wh)],...Object.entries(data.ram_sources||{}).filter(([k])=>k!=="legacy").map(([k,wh])=>["RAM · "+origin(k),fmt(wh),fmt(wh/1000,4),cost(wh)])]);
  energy.append(el("p","sa-note",tr("Nur erfasste Intervalle, keine Hochrechnung. Kein Gesamtverbrauch des NAS; Sensorbereiche können sich überschneiden. RAPL und Zenpower können abweichen.","Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.")+" · "+unit(data.coverage_seconds/3600,"h")));
  renderNetwork(root,data.network,r);
- renderActivity(root,data.activity,r.activity);
+ renderActivity(root,data.activity,r.activity,data.diagnosis,data.network?.labels);
  const svc=panel(root,tr("Systemdienste","System services"));
  table(svc,[tr("Dienst","Service"),"CPU %","Ø CPU %","Max CPU %","RAM MiB","Max RAM MiB","Swap MiB"],Object.entries(data.services||{}).map(([k,v])=>{const x=r.services?.[k]||{}, mib=z=>Number.isFinite(z)?fmt(z/1048576,1):"—";return [k,fmt(x.cpu,3),fmt(v.cpu?.avg,3),fmt(v.cpu?.max,3),mib(x.ram),mib(v.ram?.max),mib(x.swap)]}));
  svc.append(el("p","sa-note",tr("Fehlende Werte: Host-cgroup nicht verfügbar. RAM enthält ggf. Dateicache.","Missing values: host cgroup unavailable. RAM can include file cache.")));

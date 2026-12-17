@@ -612,6 +612,7 @@ def install(app, require_auth):
         points, batch = [], []
         activity = io_activity.Summary()
         network = network_activity.Summary()
+        diagnosis = io_activity.io_diagnosis.Summary()
         ram_sources = {}
         totals = {"package_wh": None, "ram_wh": None}
         stats, svc = {}, {name: {} for name in SERVICES}
@@ -653,6 +654,7 @@ def install(app, require_auth):
                 if row.get("ram_source") in (None, "legacy"):
                     row["ram_w"] = row["ram_wh"] = None
                 activity.add(row)
+                diagnosis.add(row)
                 network.add(row,network_hour)
                 latest = row
                 if start is None:
@@ -685,7 +687,7 @@ def install(app, require_auth):
         if PREV:
             activity.apps.update(PREV.get("appdata", {}))
             activity.hints.update(PREV.get("container_hints", {}))
-        return {"network":{**network.result(),"labels":network_labels()},"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
+        return {"diagnosis":diagnosis.result(),"network":{**network.result(),"labels":network_labels()},"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
                 "count":count,"start":start,"summary":finish(stats),
                 "history":points,"ram_sources":ram_sources,"totals":totals,"services":{k:finish(v) for k,v in svc.items()},
                 "tariff":tariff,"coverage_seconds":coverage}

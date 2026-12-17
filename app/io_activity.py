@@ -1,5 +1,9 @@
 """Minute deltas from host kernel counters. Never open files on monitored drives."""
 import re
+if __package__:
+    from . import io_diagnosis
+else:
+    import io_diagnosis
 
 import http.client
 import json
@@ -130,7 +134,7 @@ def appdata_hint(pid):
     return next(iter(candidates)) if len(candidates) == 1 else None
 
 
-def tasks(proc, previous, paths, representatives=None):
+def tasks(proc, previous, paths, representatives=None, capture=None):
     counters, leaders, active, stalled = {}, {}, [], []
     candidates = {}
     for pid in proc.iterdir():
@@ -162,6 +166,8 @@ def tasks(proc, previous, paths, representatives=None):
         if fields[0]=="D":
             stalled.append([comm,pid.name,label(path)])
         io = read(pid/"io")
+        if not io and capture:
+            capture.observe(pid,key,comm,label(path),fields[0],None,None)
         if not io:
             continue
         vals = dict(re.findall(r"^(read_bytes|write_bytes):\s*(\d+)$",io,re.M))
@@ -169,6 +175,8 @@ def tasks(proc, previous, paths, representatives=None):
             continue
         counters[key] = (int(vals["read_bytes"]),int(vals["write_bytes"]))
         diff = delta(counters[key], previous.get(key))
+        if capture:
+            capture.observe(pid,key,comm,label(path),fields[0],io,diff)
         if diff and any(diff):
             active.append([comm,pid.name,label(path),*diff])
     active.sort(key=lambda t:t[3]+t[4],reverse=True)
@@ -183,7 +191,8 @@ def collect(proc, sys, current, previous, row):
             paths.add(str(path.relative_to(cg)))
     prev = (previous or {}) if row["dt"] else {}
     representatives = {}
-    pids, hints, top, blocked, count = tasks(proc,prev.get("io_pids",{}),paths,representatives)
+    capture = io_diagnosis.Capture(current,prev)
+    pids, hints, top, blocked, count = tasks(proc,prev.get("io_pids",{}),paths,representatives,capture)
     current["io_pids"] = pids
     devices = {}
     for line in (read(proc/"diskstats") or "").splitlines():
@@ -218,7 +227,9 @@ def collect(proc, sys, current, previous, row):
             "event":event,"ready":"io_groups" in prev,"blocked":count}
     if event:
         data.update(top=top,waiting=blocked)
+    data["diagnosis"] = capture.finish(changes)
     used = {x[1] for x in changes}
+    used.update(x[0] for x in data["diagnosis"]["groups"]+data["diagnosis"]["clients"])
     if event:
         used.update(x[2] for x in top+blocked)
     data["hints"] = {k:hints[k] for k in used if k in hints}
