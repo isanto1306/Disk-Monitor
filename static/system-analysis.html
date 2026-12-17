@@ -129,6 +129,26 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 #saDialog .wake-first td:last-child{white-space:normal;overflow-wrap:anywhere;min-width:200px;text-align:left}
 #saDialog .wake-first .sa-tablewrap{scrollbar-width:thin}
 #saDialog .wake-first .sa-tablewrap::-webkit-scrollbar{display:block;height:4px}
+
+.sa-launchers{margin-top:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr))}
+#saDialog button.sa-launch{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:14px;padding:16px;background:#13212c;border:1px solid #354c62;border-radius:11px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
+#saDialog .sa-launch:is(:hover,:focus-visible){background:#1c3348;border-color:#72adf2;outline:1px solid #72adf2}
+.sa-launch span:first-child{display:flex;justify-content:space-between;align-items:center;color:#8cbfff}
+.sa-launch span:first-child:after{content:"›";font-size:23px;line-height:1}
+#saDetail{width:min(1190px,95vw);max-height:88dvh;background:#13202a;color:inherit;padding:0;border:1px solid #496b8e;border-radius:14px;overflow:hidden}
+#saDetail[open]{display:flex;flex-direction:column}
+#saDetail::backdrop{background:rgba(3,8,13,.72)}
+#saDetail .sa-head{padding:10px 16px;flex-wrap:nowrap;background:#1d2a36;border-bottom:1px solid #354c62}
+#saDetail .sa-head h3{margin:0;gap:12px;overflow-wrap:anywhere;font-size:17px}
+#saDetail .disk-details-close{background:transparent;border:none;color:#b8c8d8}
+#saDetail .disk-details-close:hover{color:#8cbfff}
+#saDetail>section{overflow:auto;overscroll-behavior:contain;margin:0;padding:16px;border:0;scrollbar-width:thin;scrollbar-color:#658bb6 #13202c}
+#saDetail .sa-tablewrap{scrollbar-width:thin}
+#saDetail .sa-tablewrap::-webkit-scrollbar{display:block;height:5px}
+#saDetail select{max-width:100%}
+#saProfile>h3{display:none}
+#saDetail #saProfile{padding:0;margin:0;border:0}
+#saDialog:has(#saDetail[open]) #saScroll{overflow:hidden}
 </style>
 <script id="disk-monitor-system-analysis-script">
 (() => {
@@ -141,7 +161,7 @@ button.setAttribute("aria-haspopup","dialog");
 button.innerHTML='<svg viewBox="0 1 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>';
 header.insertBefore(button,document.getElementById("settingsButton"));
 const dialog=document.createElement("dialog");dialog.id="saDialog";
-dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-toolbar"><div id="saPeriod" class="sa-choices" role="group"></div><span id="saStatus" role="status" class="sa-detail"></span><div class="sa-actions"><button id="saMap" type="button" hidden></button><button id="saReport" type="button"></button><button id="saRefresh" type="button"></button></div></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><div id="saMode" class="sa-choices" role="group"></div><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
+dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-toolbar"><div id="saPeriod" class="sa-choices" role="group"></div><span id="saStatus" role="status" class="sa-detail"></span><div class="sa-actions"><button id="saMap" type="button" hidden></button><button id="saReport" type="button"></button><button id="saRefresh" type="button"></button></div></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section hidden id="saProfile" class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><div id="saMode" class="sa-choices" role="group"></div><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
 document.body.append(dialog);
 const $=id=>document.getElementById(id);
 const lang=()=> (document.documentElement.lang||"en").toLowerCase().split("-")[0];
@@ -353,7 +373,7 @@ const tr=(a,b)=>lang()==="de"?a:(translations[lang()]?.[b]??b);
 const fmt=(v,n=2)=>Number.isFinite(v)?new Intl.NumberFormat(locale(),{minimumFractionDigits:n,maximumFractionDigits:n}).format(v):"—";
 const unit=(v,u,n=2)=>Number.isFinite(v)?fmt(v,n)+" "+u:"—";
 const el=(tag,cls,value)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(value!==undefined)n.textContent=value;return n};
-const panel=(parent,title)=>{const p=el("section","sa-panel");p.append(el("h3","",title));parent.append(p);return p};
+const panel=(parent,title)=>{const p=el("section","sa-panel");p.symbol=parent.symbol;p.append(el("h3","",title));parent.append(p);return p};
 const table=(p,heads,rows)=>{const wrap=el("div","sa-tablewrap"),t=el("table"),thead=el("thead"),h=el("tr"),body=el("tbody");heads.forEach(x=>h.append(el("th","",x)));thead.append(h);rows.forEach(r=>{const line=el("tr");r.forEach(x=>{const cell=el("td","",x?.ioTitle?x.value:x);if(x?.ioTitle)cell.title=x.ioTitle;line.append(cell)});body.append(line)});t.append(thead,body);wrap.append(t);p.append(wrap)};
 let data=null, busy=false, timer=null, dirty=false;
 const words={
@@ -872,7 +892,7 @@ function renderWakeAudit(root,log){
 function renderNetwork(root,n,last){
  if(!n)return;
  const t=(de,en,fr,pt,es)=>({de,en,fr,pt,es}[lang()]||en);
- const p=panel(root,t("Netzwerk · Anschlüsse","Network · Interfaces","Réseau · Interfaces","Rede · Interfaces","Red · Interfaces"));
+ let p=panel(root,t("Netzwerk · Anschlüsse","Network · Interfaces","Réseau · Interfaces","Rede · Interfaces","Red · Interfaces"));
  const note=(s)=>p.append(el("p","sa-note",s));
  const bytes=v=>{if(!Number.isFinite(v))return "—";let i=0;while(v>=1024&&i<5){v/=1024;i++}return fmt(v,i?2:0)+" "+["B","KiB","MiB","GiB","TiB","PiB"][i]};
  const rate=v=>Number.isFinite(v)?fmt(v*8/1e6,2)+" Mbit/s":"—";
@@ -899,11 +919,12 @@ function renderNetwork(root,n,last){
    table(wrap,[t("Stunde","Hour","Heure","Hora","Hora"),rx,tx,"Max PSI full %","Max iowait %"],hours.map(([,h,x,y,a,b])=>[stamp(h),bytes(x),bytes(y),fmt(a,1),fmt(b,1)]));p.append(wrap)
   }
  }
- p.append(el("h3","",t("TCP-Verbindungen","TCP connections","Connexions TCP","Ligações TCP","Conexiones TCP")));
+ p=panel(root,t("TCP-Verbindungen","TCP connections","Connexions TCP","Ligações TCP","Conexiones TCP"));
  const kinds={lan:"LAN / WLAN",vpn:"VPN",public:t("Öffentliche IP","Public IP","IP publique","IP público","IP pública"),bridge:"Docker / Bridge",unknown:t("Unklar","Unknown","Inconnu","Incerto","Desconocido")};
  const hours=[...new Set(n.hours.map(h=>h[1]))].sort((a,b)=>b-a);
  if(netHour&&!hours.includes(netHour))hours.push(netHour);
- select(t("TCP & Docker","TCP & Docker","TCP et Docker","TCP e Docker","TCP y Docker"),[["0",all],...hours.map(h=>[String(h),stamp(h)])],String(netHour),v=>{netHour=Number(v);netIp="";load()});
+ const chooseHour=()=>select(t("TCP & Docker","TCP & Docker","TCP et Docker","TCP e Docker","TCP y Docker"),[["0",all],...hours.map(h=>[String(h),stamp(h)])],String(netHour),v=>{netHour=Number(v);netIp="";load()});
+ chooseHour();
  select(t("Netz","Network","Réseau","Rede","Red"),[["",all],...Object.entries(kinds)],netKind,v=>{netKind=v;netIp="";render()});
  const ips=[...new Set(n.peers.filter(r=>!netKind||netKind===r[1]).map(r=>r[0]))].sort();
  if(!ips.includes(netIp))netIp="";
@@ -922,9 +943,11 @@ function renderNetwork(root,n,last){
  else note(t("Keine passenden TCP-Stichproben.","No matching TCP samples.","Aucun échantillon TCP correspondant.","Sem amostras TCP correspondentes.","Sin muestras TCP coincidentes."));
  note(t("Minutenstichproben. Kurze Verbindungen können fehlen. Richtung und Dienst sind Port-Hinweise. Proxys und VPN können die Herkunft verdecken. I/O-Spitzen zeigen zeitliche Überschneidungen.","Minute samples can miss short connections. Direction and service are port hints. Proxies and VPNs may hide origin. I/O peaks show overlap.","Les relevés par minute peuvent manquer des connexions brèves. Sens et service déduits des ports. Proxy et VPN peuvent masquer l’origine. Pics simultanés uniquement.","Amostras por minuto podem omitir ligações curtas. Sentido e serviço estimados pelas portas. Proxy e VPN podem ocultar a origem. Picos simultâneos.","El muestreo por minuto puede omitir conexiones breves. Sentido y servicio estimados por puerto. Proxy y VPN pueden ocultar el origen. Picos simultáneos."));
  if(!n.ok||n.cut)note(t("TCP-Daten unvollständig","Incomplete TCP data","Données TCP incomplètes","Dados TCP incompletos","Datos TCP incompletos"));
- if(Object.keys(n.dock).length){
-  p.append(el("h3","",t("Docker · separate Netzwerke","Docker · isolated networks","Docker · réseaux isolés","Docker · redes isoladas","Docker · redes aisladas")));
-  table(p,["Docker",rx,tx],Object.entries(n.dock).sort((a,b)=>b[1][0]+b[1][1]-a[1][0]-a[1][1]).map(([k,[x,y]])=>[n.names[k]||data.activity?.names?.[k]||(data.activity?.apps?.[k]?"AppData · "+data.activity.apps[k]:{ioTitle:k,value:t("Name unbekannt","Unknown name","Nom inconnu","Nome desconhecido","Nombre desconocido")}),bytes(x),bytes(y)]))
+ {
+  p=panel(root,t("Docker · separate Netzwerke","Docker · isolated networks","Docker · réseaux isolés","Docker · redes isoladas","Docker · redes aisladas"));
+  chooseHour();
+  if(!Object.keys(n.dock).length)note(t("Keine Docker-Netzwerkdaten im gewählten Zeitraum.","No Docker network data for this period.","Aucune donnée réseau Docker pour cette période.","Sem dados de rede Docker neste período.","Sin datos de red de Docker en este período."));
+  else table(p,["Docker",rx,tx],Object.entries(n.dock).sort((a,b)=>b[1][0]+b[1][1]-a[1][0]-a[1][1]).map(([k,[x,y]])=>[n.names[k]||data.activity?.names?.[k]||(data.activity?.apps?.[k]?"AppData · "+data.activity.apps[k]:{ioTitle:k,value:t("Name unbekannt","Unknown name","Nom inconnu","Nome desconhecido","Nombre desconocido")}),bytes(x),bytes(y)]))
  }
 }
 
@@ -1050,6 +1073,7 @@ function renderContent(){
  if(!dirty){$("saMode").value=data.profile.source;$("saWatts").value=data.profile.watts??"";editMode()}
  if(data.problem)root.append(el("p","sa-note sa-warn",word(data.problem)));
  if(!r){
+   if(detailBox.open)detailBox.close();
    $("saStatus").textContent=tr("Keine Daten","Unavailable");
    if(!data.problem)root.append(el("p","sa-note",tr("Messung wird aufgebaut. Der erste CPU-Durchschnitt erscheint nach etwa einer Minute.","Collecting samples. The first CPU average appears after about a minute.")));return}
  const status=new Date(r.ts*1000).toLocaleString(locale());$("saStatus").textContent=status+" · "+data.count+" "+tr("Messungen","samples")+(data.problem||Date.now()/1000-r.ts>180?" · "+tr("Veraltet","Stale"):"");
@@ -1077,17 +1101,72 @@ function renderContent(){
  function cost(wh){if(!Number.isFinite(wh)||!Number.isFinite(price))return "—";try{return "≈ "+new Intl.NumberFormat(locale(),{style:"currency",currency}).format(wh/1000*price)}catch(_){return "—"}}
  table(energy,[tr("Komponente","Component"),"Wh","kWh",tr("Kosten","Cost")],[[tr("CPU-Package (RAPL, unvalidiert)","CPU package (RAPL, unvalidated)"),fmt(data.totals.package_wh),fmt(Number.isFinite(data.totals.package_wh)?data.totals.package_wh/1000:null,4),cost(data.totals.package_wh)],...Object.entries(data.ram_sources||{}).filter(([k])=>k!=="legacy").map(([k,wh])=>["RAM · "+origin(k),fmt(wh),fmt(wh/1000,4),cost(wh)])]);
  energy.append(el("p","sa-note",tr("Nur erfasste Intervalle, keine Hochrechnung. Kein Gesamtverbrauch des NAS; Sensorbereiche können sich überschneiden. RAPL und Zenpower können abweichen.","Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.")+" · "+unit(data.coverage_seconds/3600,"h")));
- renderWakeAudit(root,data.wakeAudit);
- renderNetwork(root,data.network,r);
- renderActivity(root,data.activity,r.activity,data.diagnosis,data.network?.labels);
  const svc=panel(root,tr("Systemdienste","System services"));
  table(svc,[tr("Dienst","Service"),"CPU %","Ø CPU %","Max CPU %","RAM MiB","Max RAM MiB","Swap MiB"],Object.entries(data.services||{}).map(([k,v])=>{const x=r.services?.[k]||{}, mib=z=>Number.isFinite(z)?fmt(z/1048576,1):"—";return [k,fmt(x.cpu,3),fmt(v.cpu?.avg,3),fmt(v.cpu?.max,3),mib(x.ram),mib(v.ram?.max),mib(x.swap)]}));
  svc.append(el("p","sa-note",tr("Fehlende Werte: Host-cgroup nicht verfügbar. RAM enthält ggf. Dateicache.","Missing values: host cgroup unavailable. RAM can include file cache.")));
+ const panels=el("div");
+ const launchers=el("div","sa-grid sa-launchers");
+ root.append(launchers);
+ buildDetails(panels,r,hw,mods);
+ const profilePanel=panel(panels,$("saProfileTitle").textContent);
+ profilePanel.isProfile=true;
+ let found=false;
+ for(const section of Array.from(panels.children)){
+   const heading=section.children[0],title=heading.firstChild.textContent;
+   const tile=el("button","sa-tile sa-launch"),icon=el("span");
+   tile.type="button";tile.setAttribute("aria-haspopup","dialog");
+   icon.setAttribute("aria-hidden","true");
+   icon.innerHTML='<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="'+section.symbol+'"/></svg>';
+   tile.append(icon,el("span","",title));launchers.append(tile);
+   tile.onclick=()=>openDetail(tile,section,title);
+   if(detailBox.open&&activeTitle===title){found=true;tile.onclick()}
+ }
+ if(detailBox.open&&!found)detailBox.close();
+}
+const detailBox=el("dialog"),detailHead=el("div","sa-head"),detailClose=el("button","disk-details-close","✕");
+detailBox.id="saDetail";detailBox.setAttribute("aria-labelledby","saDetailTitle");
+detailClose.type="button";detailClose.onclick=()=>detailBox.close();
+dialog.append(detailBox);
+let activeTitle="",returnTile;
+detailBox.addEventListener("close",()=>{
+ parkProfile();activeTitle="";detailBox.replaceChildren();
+ if(dialog.open)returnTile?.focus({preventScroll:true});
+ returnTile=null;
+});
+function parkProfile(){
+ const profile=$("saProfile");
+ if(!profile.hidden){profile.hidden=true;$("saScroll").append(profile)}
+}
+function openDetail(tile,section,title){
+ parkProfile();
+ const offset=detailBox.open?detailBox.lastElementChild.scrollTop:0;
+ const heading=section.children[0];heading.id="saDetailTitle";
+ detailClose.setAttribute("aria-label",$("saClose").getAttribute("aria-label"));
+ detailHead.replaceChildren(heading,detailClose);
+ section.tabIndex=0;
+ detailBox.replaceChildren(detailHead,section);
+ if(section.isProfile){
+   const profile=$("saProfile");section.append(profile);profile.hidden=false;
+ }
+ activeTitle=title;returnTile=tile;
+ if(!detailBox.open){detailBox.showModal();detailClose.focus()}else section.focus({preventScroll:true})
+ section.scrollTop=offset;
+}
+function buildDetails(root,r,hw,mods){
+ root.symbol="M12 2L3 6v6q0 6 9 10 9-4 9-10V6z M8 12l3 3 5-6";
+ renderWakeAudit(root,data.wakeAudit);
+ root.symbol="M8 3h8v6H8z M2 16h8v5H2z M14 16h8v5h-8z M12 9v4 M6 16v-3h12v3";
+ renderNetwork(root,data.network,r);
+ root.symbol="M2 12h5l3-9 4 18 3-9h5";
+ renderActivity(root,data.activity,r.activity,data.diagnosis,data.network?.labels);
+ root.symbol="M3 5h18v14H3z M10 9l5 3-5 3z";
  const ff=panel(root,tr("FFmpeg-Zuordnung (aktuell)","FFmpeg ownership (current)"));
  table(ff,[tr("Gruppe","Group"),tr("Prozesse","Processes")],Object.entries(r.ffmpeg_groups||{}).map(([k,v])=>[k,String(v)]));
+ root.symbol="M3 14l3-10h12l3 10v6H3z M3 14h18 M16 17h2";
  const disks=panel(root,tr("Datenträger-I/O (aktuell)","Disk I/O (current)"));
  table(disks,[tr("Laufwerk","Disk"),tr("Lesen MiB/s","Read MiB/s"),tr("Schreiben MiB/s","Write MiB/s"),tr("Aktiv %","Busy %"),tr("Wartezeit ms","Await ms"),tr("Warteschlange","Queue")],Object.entries(r.disks||{}).map(([k,v])=>[k,fmt(v.read_mib_s),fmt(v.write_mib_s),fmt(v.busy_pct),fmt(v.await_ms),fmt(v.queue)]));
  disks.append(el("p","sa-note",tr("Kernel-Zähler, keine SMART-Abfragen. RAID und Mitgliedslaufwerke nicht addieren.","Kernel counters, no SMART requests. Do not add RAID and member drives.")));
+ root.symbol="M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3";
  const sensors=panel(root,tr("Hardware-Sensoren (Momentaufnahme)","Hardware sensors (snapshot)"));
  table(sensors,[tr("Sensor","Sensor"),tr("Wert","Value")],Object.entries(r.sensors||{}).map(([k,v])=>[k,unit(v,k.endsWith("°C")?"°C":k.endsWith(" RPM")?"RPM":"W")]));
  hardwarePanel(root,word("board"),[{part:hw.board}],true);
@@ -1126,7 +1205,7 @@ async function load(){
  finally{busy=false;$("saRefresh").disabled=false;for(const b of $("saPeriod").children)b.disabled=false}
 }
 function autoRefresh(){
- if(!dialog.open||document.hidden||boardDialog.open||help.open||busy)return;
+ if(!dialog.open||document.hidden||detailBox.open||boardDialog.open||help.open||busy)return;
  load();
 }
 button.addEventListener("click",()=>{
@@ -1138,7 +1217,7 @@ button.addEventListener("click",()=>{
 });
 document.addEventListener("visibilitychange",autoRefresh);
 $("saClose").addEventListener("click",()=>dialog.close());
-dialog.addEventListener("close",()=>{if(boardDialog.open)boardDialog.close();if(help.open)help.close();clearInterval(timer);timer=null;button.focus()});
+dialog.addEventListener("close",()=>{if(boardDialog.open)boardDialog.close();if(detailBox.open)detailBox.close();if(help.open)help.close();clearInterval(timer);timer=null;button.focus()});
 $("saMap").addEventListener("click",showPrivateMap);
 $("saReport").addEventListener("click",downloadPrivateReport);
 $("saRefresh").addEventListener("click",load);

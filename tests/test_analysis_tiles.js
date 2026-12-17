@@ -1,0 +1,48 @@
+const fs=require("fs"),assert=require("assert");
+class Element {
+ constructor(){this.style={};this.children=[];this.options=[]}
+ append(...n){this.children.push(...n)}
+ get firstChild(){return {textContent:this.textContent}}
+ get lastElementChild(){return this.children.at(-1)}
+ getAttribute(k){return this[k]}
+ focus(){}
+ insertBefore(){}
+ setAttribute(k,v){this[k]=v}
+ showModal(){this.open=true}
+ close(){this.open=false}
+ addEventListener(ev,f){this["on"+ev]=f}
+ replaceChildren(...args){this.children=args}
+}
+const nodes={},document={addEventListener(){},documentElement:{},body:new Element(),getElementById:id=>id==="saButton"?null:nodes[id]??=new Element(),querySelector:()=>new Element(),createElement:()=>new Element(),createElementNS:()=>new Element()};
+class MutationObserver{observe(){}}
+const script=fs.readFileSync(require("path").join(__dirname,"../static/system-analysis.html"),"utf8").split('<script id="disk-monitor-system-analysis-script">')[1].split('</script>')[0];
+eval(script.replace("labels();\n})();",`labels();
+for(const language of ["de","en","pt","fr","es"]){
+ document.documentElement.lang=language;
+ const sample12=new Element();renderWakeAudit(sample12,{count:0,wakes:0,events:[],first:[{ts:999,device:"sde",status:"STANDBY",idle:302,read:400,sources:[["Docker abc","ffmpeg","both","plex",null]]}]});assert(JSON.stringify(sample12).includes("Docker · plex"));
+ const sample11=new Element();renderWakeAudit(sample11,{wakes:1,count:2,events:[[1711000000,"sda","first-install","dd"],[1711000100,"sdb","manual-refresh","smart"]]});assert(JSON.stringify(sample11).includes("sda"));
+ const sample5=new Element(),id5="Docker b05e32d67418"; renderActivity(sample5,{devices:{md0:{[id5]:[3,4]}},names:{},docker:"missing",apps:{[id5]:"my-plex"},hints:{[id5]:"run.sh"},events:[],threshold:20,count:0},{});assert(JSON.stringify(sample5).includes("AppData · my-plex"));assert(!JSON.stringify(sample5).includes("run.sh"));
+ const sample=new Element(),id="Docker b05e32d67418"; renderActivity(sample,{devices:{md0:{[id]:[3,4]}},names:{[id]:"real-name"},hints:{},events:[[1234,20,5,1,[["foo","42",id,3,4]],[["foo","42",id]],[["md0",id,3,4]]]],threshold:20,count:1},{}); const visible=JSON.stringify(sample,(key,val)=>key==="title"?undefined:val);assert(!visible.includes("b05e32d67418"));assert.equal(visible.split("Docker · real-name").length,5);
+ const box=new Element();renderActivity(box,{devices:{sdi:{Movies:[23456,0]}},hints:{},events:[[14500,20,5,1,[["ffmpeg","12","Movies",100,5]],[["ffmpeg","12","Movies"]],[["sdi","Movies",100,5]]]],threshold:20,count:1},{});assert(JSON.stringify(box).includes("ffmpeg"));
+ data={profile:{source:"auto"},hardware:{cpus:[{part:"Ryzen 7",threads:16}],gpus:[{part:"Radeon",pci:"1002:15e7"}],modules:[{Locator:"DIMM 0",Rank:"1","Type Detail":"Synchronous Unbuffered (Unregistered)"},{Locator:"DIMM 0",Rank:"2","Total Width":"72 bits","Data Width":"64 bits",Size:"16 GB"}]},latest:{ts:10,ram_source:"rapl",ram_w:4,sensors:{"fan RPM":800}},history:[{ts:1},{ts:2}],ram_sources:{legacy:40,manual:1,rapl:2},totals:{},count:2};
+
+data.wakeAudit={count:0,wakes:0,events:[],first:[]};
+data.network={links:{eth0:[1000,1,1,1,1,1]},hours:[],peers:[],names:{},labels:{},dock:{foo:[12,23]},ok:true};
+data.diagnosis={episodes:[],tools:[],services:[],media:[],clients:[]};
+data.activity={devices:{md0:{plex:[3,4]}},events:[],threshold:20,count:0};
+nodes.saScroll=new Element();nodes.saScroll.scrollTop=720;dialog.open=true;render();
+let tiles=()=>nodes.saContent.children.at(-1).children;
+assert.equal(tiles().length,15);
+if(language==='de')console.log(tiles().map(t=>t.children[1].textContent));
+assert.equal(nodes.saContent.children.at(-2).children[0].textContent,tr("Systemdienste","System services"));
+for(let i=0;i<15;i++){
+ const tile=tiles()[i];tile.onclick();assert(detailBox.open);
+ assert.equal(activeTitle,tile.children[1].textContent);
+ detailBox.lastElementChild.scrollTop=55;
+ render();assert(detailBox.open);assert.equal(detailBox.lastElementChild.scrollTop,55);
+ assert.equal(nodes.saScroll.scrollTop,720);
+ detailClose.onclick();detailBox.onclose();assert(!detailBox.open);
+}
+}
+console.log("15 tiles x 5 languages OK");
+})();`))
