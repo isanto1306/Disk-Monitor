@@ -491,6 +491,7 @@ function buildPrivateReport(d,period,reportID="",privateRows=null){
  "Pseudonymisé. Minutes depuis le premier relevé. Alias propres à ce rapport. Vérifier avant partage.",
  "Pseudonimizado. Minutos desde a primeira medição. Identificadores só deste relatório. Rever antes de partilhar.",
  "Seudonimizado. Minutos desde la primera medición. Alias solo para este informe. Revisar antes de compartir."));
+ if(d.wakeAudit&&!d.wakeAudit.error)add("",t("Disk Monitor ab Beta 11 · Aufweckbefehle (dd) / protokollierte Aktionen. Kein Nachweis eines tatsächlichen Anlaufens.","Disk Monitor since beta 11 · Wake commands (dd) / logged actions. Not proof of spin-up.","Disk Monitor depuis la bêta 11 · Commandes de réveil (dd) / actions enregistrées. Réveil non confirmé.","Disk Monitor desde a beta 11 · Comandos de ativação (dd) / ações registadas. Ativação não confirmada.","Disk Monitor desde la beta 11 · Órdenes de activación (dd) / acciones registradas. Activación no confirmada.")+" "+num(d.wakeAudit.wakes)+" / "+num(d.wakeAudit.count));
  const rep=d.report;
  if(reportID&&/^[A-F0-9]{8}$/.test(reportID))add("","ID · "+reportID);
  if(rep){
@@ -805,6 +806,27 @@ function hardwarePanel(root,title,items,board=false){
  if(!group.children.length)section.append(el("p","sa-note",tr("Keine Daten","Unavailable")));
 }
 let netHour=0,netKind="",netDev="",netIp="";
+function renderWakeAudit(root,log){
+ if(!log)return;
+ const t=reportText;
+ const box=panel(root,t("Standby-Schutz · Disk Monitor","Standby protection · Disk Monitor","Protection de veille · Disk Monitor","Proteção de espera · Disk Monitor","Protección de reposo · Disk Monitor"));
+ if(log.error){box.append(el("p","sa-note sa-warn",t("Protokoll nicht verfügbar.","Log unavailable.","Journal indisponible.","Registo indisponível.","Registro no disponible.")));return}
+ const reason={
+ "first-install":t("Ersteinrichtung","Initial setup","Installation","Instalação","Instalación"),
+ "full-check":t("Manuelle Gesamtprüfung","Manual full check","Contrôle complet manuel","Teste completo manual","Prueba completa manual"),
+ "manual-refresh":t("Manuelle Einzelprüfung","Manual drive check","Contrôle manuel","Teste manual","Prueba manual"),
+ "benchmark":t("Leistungstest","Performance test","Test de performance","Teste de desempenho","Prueba de rendimiento"),
+ "startup":t("Neustart","Startup","Démarrage","Arranque","Inicio"),
+ "automation-natural-wake":t("Zeitplan","Schedule","Planification","Agendamento","Programación")};
+ const op={dd:t("Aufweckbefehl (dd)","Wake command (dd)","Commande de réveil (dd)","Comando de ativação (dd)","Orden de activación (dd)"),smart:"SMART",guard:"SMART · -n standby",test:t("Testzugriff","Test access","Accès de test","Acesso de teste","Acceso de prueba")};
+ box.append(el("p","sa-note",t("Gezielte Aufweckbefehle","Explicit wake commands","Commandes de réveil","Comandos de ativação","Órdenes de activación")+" · "+log.wakes+"  |  "+t("Protokollierte Aktionen","Logged actions","Actions enregistrées","Ações registadas","Acciones registradas")+" · "+log.count));
+ box.append(el("p","sa-note",t("Ab Beta 11. Die Erstprüfung darf HDDs aufwecken. Ein Eintrag belegt einen Versuch, keinen tatsächlichen Start der Festplatte.","Since beta 11. Initial setup may wake HDDs. An attempt does not confirm spin-up.","Depuis la bêta 11. Le contrôle initial peut réveiller les disques. Une tentative ne confirme pas le réveil.","Desde a beta 11. O teste inicial pode ativar discos. Uma tentativa não confirma a ativação.","Desde la beta 11. La prueba inicial puede activar discos. Un intento no confirma la activación.")));
+ if(log.events.length){
+  const area=el("div");area.style.maxHeight="235px";area.style.overflow="auto";
+  table(area,[t("Zeitpunkt","Time","Heure","Hora","Hora"),t("Laufwerk","Drive","Disque","Disco","Disco"),t("Anlass","Reason","Motif","Motivo","Motivo"),t("Aktion","Action","Action","Ação","Acción")],log.events.map(([ts,d,r,a])=>[new Date(ts*1000).toLocaleString(locale()),d,reason[r]||r,op[a]||a]));
+  box.append(area);
+ }
+}
 function renderNetwork(root,n,last){
  if(!n)return;
  const t=(de,en,fr,pt,es)=>({de,en,fr,pt,es}[lang()]||en);
@@ -1013,6 +1035,7 @@ function renderContent(){
  function cost(wh){if(!Number.isFinite(wh)||!Number.isFinite(price))return "—";try{return "≈ "+new Intl.NumberFormat(locale(),{style:"currency",currency}).format(wh/1000*price)}catch(_){return "—"}}
  table(energy,[tr("Komponente","Component"),"Wh","kWh",tr("Kosten","Cost")],[[tr("CPU-Package (RAPL, unvalidiert)","CPU package (RAPL, unvalidated)"),fmt(data.totals.package_wh),fmt(Number.isFinite(data.totals.package_wh)?data.totals.package_wh/1000:null,4),cost(data.totals.package_wh)],...Object.entries(data.ram_sources||{}).filter(([k])=>k!=="legacy").map(([k,wh])=>["RAM · "+origin(k),fmt(wh),fmt(wh/1000,4),cost(wh)])]);
  energy.append(el("p","sa-note",tr("Nur erfasste Intervalle, keine Hochrechnung. Kein Gesamtverbrauch des NAS; Sensorbereiche können sich überschneiden. RAPL und Zenpower können abweichen.","Recorded intervals only, no extrapolation. Not total NAS power; sensor domains may overlap. RAPL and Zenpower may differ.")+" · "+unit(data.coverage_seconds/3600,"h")));
+ renderWakeAudit(root,data.wakeAudit);
  renderNetwork(root,data.network,r);
  renderActivity(root,data.activity,r.activity,data.diagnosis,data.network?.labels);
  const svc=panel(root,tr("Systemdienste","System services"));

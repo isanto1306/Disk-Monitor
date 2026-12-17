@@ -1,3 +1,8 @@
+if __package__:
+    from . import wake_audit
+else:
+    import wake_audit
+
 """Read-only host telemetry, independent of SMART/standby polling."""
 if __package__:
     from . import io_activity, network_activity, report_summary
@@ -694,7 +699,7 @@ def install(app, require_auth):
         if PREV:
             activity.apps.update(PREV.get("appdata", {}))
             activity.hints.update(PREV.get("container_hints", {}))
-        return {"report":report.result() if report else None,"diagnosis":diagnosis.result(),"network":{**network.result(),"labels":network_labels()},"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
+        return {"wakeAudit":wake_audit.history(cutoff),"report":report.result() if report else None,"diagnosis":diagnosis.result(),"network":{**network.result(),"labels":network_labels()},"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
                 "count":count,"start":start,"summary":finish(stats),
                 "history":points,"ram_sources":ram_sources,"totals":totals,"services":{k:finish(v) for k,v in svc.items()},
                 "tariff":tariff,"coverage_seconds":coverage}

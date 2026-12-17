@@ -1,3 +1,8 @@
+if __package__:
+    from . import wake_audit
+else:
+    import wake_audit
+
 import asyncio
 import json
 import os
@@ -1204,59 +1209,34 @@ def get_filesystem_identity(
 
 
 
-def can_refresh_filesystem_usage_without_wake(
-    disks
-):
+def fresh_block_io(device):
+    # Evidence is deliberately process-local. Never trust restored timestamps,
+    # open files, estimates, or a stale ACTIVE flag after a failed sample.
+    stats = previous_stats.get(device) or {}
+    stamp = stats.get("io_monotonic")
+    if stamp is None or not 0 <= time.monotonic() - stamp <= 2 * INTERVAL:
+        return False
+    seq = stats.get("seq")
+    return bool(seq and seq == read_file(SYS_BLOCK / device / "diskseq"))
 
-    """
-    Refresh filesystem usage only when a mechanical HDD is already doing
-    real I/O. This keeps statvfs from becoming the event that wakes the disk
-    or resets its idle timer.
 
-    SSD/NVMe/FLASH are safe here. HDD/UNKNOWN require confirmed block I/O or
-    a confirmed current process/FD access.
-    """
+def protected_drive(device, kind):
+    path = SYS_BLOCK / device
+    if kind not in ("SSD", "FLASH"):
+        return True
+    return (get_device_transport(device,path) not in ("ata","nvme","mmc")
+            or read_file(path / "queue/rotational") != "0")
 
+
+def can_refresh_filesystem_usage_without_wake(disks):
     if not disks:
         return False
-
     for disk in disks:
-
-        disk_type = (
-            disk.get(
-                "type"
-            )
-            or "UNKNOWN"
-        )
-
-        if disk_type not in (
-            "HDD",
-            "UNKNOWN"
-        ):
-            continue
-
-        activity = (
-            disk.get(
-                "activity"
-            )
-            or {}
-        )
-
-        if (
-            activity.get(
-                "status"
-            )
-            == "ACTIVE"
-        ):
-            continue
-
-        if disk.get(
-            "current_access"
-        ):
-            continue
-
-        return False
-
+        device = disk.get("device")
+        if not device:
+            return False
+        if protected_drive(device,disk.get("type")) and not fresh_block_io(device):
+            return False
     return True
 
 
@@ -3230,6 +3210,7 @@ def read_disk_stats(
             return None
 
         return {
+            "seq": read_file(device_path / "diskseq"),
             "reads": int(values[0]),
             "sectors_read": int(values[2]),
             "writes": int(values[4]),
@@ -3284,6 +3265,7 @@ def update_disk_activity(
         - previous["timestamp"]
     )
 
+    valid_elapsed = elapsed > 0
     if elapsed <= 0:
         elapsed = INTERVAL
 
@@ -3347,6 +3329,8 @@ def update_disk_activity(
         or write_ops > 0
     )
 
+    if active and valid_elapsed and elapsed <= 3 * INTERVAL and previous.get("seq") == current.get("seq"):
+        current["io_monotonic"] = time.monotonic()
     previous_stats[device] = current
 
     previous_activity = disk_activity.get(
@@ -3443,18 +3427,9 @@ def add_block_device_number_mapping(
 
     try:
 
-        device_stat = os.stat(
-            f"/dev/{block_name}"
-        )
-
-        if not stat.S_ISBLK(
-            device_stat.st_mode
-        ):
-            return
-
-        device_number = (
-            device_stat.st_rdev
-        )
+        major, minor = (Path("/host/sys/class/block") / block_name / "dev").read_text().strip().split(":")
+        device_number = os.makedev(int(major),int(minor))
+        device_number_map["/dev/"+block_name] = sorted(physical_devices)
 
         existing = set(
             device_number_map.get(
@@ -3860,27 +3835,10 @@ def get_process_fd_targets(
     except Exception:
         return targets
 
+    mount_numbers = None
     for fd_path in fd_entries:
 
         try:
-
-            target_stat = os.stat(
-                fd_path
-            )
-
-            if stat.S_ISBLK(
-                target_stat.st_mode
-            ):
-
-                device_number = (
-                    target_stat.st_rdev
-                )
-
-            else:
-
-                device_number = (
-                    target_stat.st_dev
-                )
 
             target = os.readlink(
                 fd_path
@@ -3897,15 +3855,22 @@ def get_process_fd_targets(
             ):
                 continue
 
-            devices = set(
-                device_number_map.get(
-                    device_number,
-                    []
-                )
-            )
+            devices = set(device_number_map.get(target, []))
+            # Match the descriptor mount ID in the process's own namespace.
+            # Do not dereference /proc/PID/fd/N or open its target.
+            if not devices:
+                if mount_numbers is None:
+                    mount_numbers = {}
+                    for line in (read_file(pid_path / "mountinfo") or "").splitlines():
+                        fields = line.split()
+                        if len(fields) >= 3 and re.fullmatch(r"[0-9]+:[0-9]+",fields[2]):
+                            mount_numbers[fields[0]] = os.makedev(*map(int,fields[2].split(":")))
+                with (pid_path / "fdinfo" / fd_path.name).open("r",errors="replace") as fd_info:
+                    info = fd_info.read(512)
+                match = re.search(r"^mnt_id:\s*(\d+)",info,re.M)
+                if match:
+                    devices.update(device_number_map.get(mount_numbers.get(match[1]), []))
 
-            # Btrfs may use an anonymous st_dev which does not match the
-            # actual block device. Resolve the FD path through mountinfo too.
             devices.update(
                 get_devices_for_fd_target_path(
                     target,
@@ -6434,9 +6399,7 @@ def check_power_state(
 # EXPLICIT HDD WAKE FOR MANUAL SMART
 # -------------------------------------------------
 
-def wake_disk_for_smart(
-    device
-):
+def wake_disk_for_smart(device, reason="manual-refresh"):
 
     device_path = f"/dev/{device}"
 
@@ -6520,6 +6483,7 @@ def wake_disk_for_smart(
     wake_result = None
 
     for command in wake_commands:
+        wake_audit.record(device,reason,"dd")
 
         wake_result = run_command(
             command,
@@ -7034,20 +6998,25 @@ def determine_smart_health(
 # ATA SMART
 # -------------------------------------------------
 
-def get_ata_smart(
-    device
-):
-
+def get_ata_smart(device, guarded=False, source="smart-read"):
     device_path = f"/dev/{device}"
-
-    result, smart_device_type = run_smartctl_best(
-        device,
-        [
-            "-a"
-        ],
-        timeout=30,
-        stop_on_standby=False
-    )
+    if guarded:
+        transport = get_device_transport(device, SYS_BLOCK / device)
+        smart_device_type = "ata" if transport == "ata" else "sat"
+        if transport=="usb":
+            cached_type=(smart_cache.get(device) or {}).get("smartctl_device_type")
+            if cached_type in ("sat","sat,12","sat,16"):
+                smart_device_type=cached_type
+        if not hdd_is_confirmed_awake_for_automation(device,SYS_BLOCK/device)[0]:
+            return None
+        # A single explicit device type. No fallback probe on unsupported bridges.
+        wake_audit.record(device,source,"guard")
+        result = run_command(["smartctl","-d",smart_device_type,"-n","standby,2,3","-a",device_path],timeout=30)
+        rc = result.get("returncode")
+        if not isinstance(rc,int) or rc < 0 or rc & 3 or not result.get("output"):
+            return None
+    else:
+        result, smart_device_type = run_smartctl_best(device,["-a"],timeout=30,stop_on_standby=False)
 
     output = result["output"]
 
@@ -7880,106 +7849,17 @@ def get_hdd_last_activity_age_seconds(
         return None
 
 
-def hdd_is_confirmed_awake_for_automation(
-    device,
-    device_path
-):
-
-    activity = disk_activity.get(
-        device,
-        {}
-    )
-
-    if activity_is_recent(
-        activity,
-        SMART_AUTOMATION_RECENT_IO_SECONDS
-    ):
-
-        return True, "recent-io"
-
-    transport = get_device_transport(
-        device,
-        device_path
-    )
-
+def hdd_is_confirmed_awake_for_automation(device, device_path):
+    if not fresh_block_io(device):
+        return False, "no-current-io"
+    transport = get_device_transport(device,device_path)
     if transport == "usb":
-
-        runtime_state = get_usb_runtime_power_state(
-            device
-        )
-
-        if (
-            isinstance(
-                runtime_state,
-                dict
-            )
-            and runtime_state.get(
-                "status"
-            )
-            == "STANDBY"
-        ):
-
+        state = get_usb_runtime_power_state(device) or {}
+        if state.get("status") == "STANDBY":
             return False, "usb-runtime-standby"
-
-        stable_id = get_smart_automation_stable_id(
-            device,
-            device_path
-        )
-
-        usb_config = get_usb_standby_config(
-            stable_id
-        )
-
-        standby_minutes = usb_config.get(
-            "minutes"
-        )
-
-        activity_age = (
-            get_hdd_last_activity_age_seconds(
-                device
-            )
-        )
-
-        if (
-            standby_minutes
-            and activity_age is not None
-            and activity_age
-            < max(
-                1.0,
-                standby_minutes * 60 - 5
-            )
-        ):
-
-            return (
-                True,
-                "usb-known-idle-window"
-            )
-
-        return False, "usb-awake-unconfirmed"
-
-    # ZimaOS local-storage state is a passive host-side source and does not
-    # send a power command to the disk.
-    zimaos_state = get_zimaos_standby(
-        device
-    )
-
-    if zimaos_state.get(
-        "available"
-    ):
-
-        if zimaos_state.get(
-            "standby"
-        ) is True:
-
-            return False, "zimaos-standby"
-
-        if zimaos_state.get(
-            "standby"
-        ) is False:
-
-            return True, "zimaos-active"
-
-    return False, "awake-unconfirmed"
+    elif transport != "ata":
+        return False, "unknown-transport"
+    return True, "current-block-io"
 
 
 def get_smart_automation_status():
@@ -8281,11 +8161,7 @@ async def monitor_smart_automation():
 
                     continue
 
-                if disk_type in (
-                    "SSD",
-                    "FLASH"
-                ):
-
+                if not protected_drive(device,disk_type):
                     await asyncio.to_thread(
                         read_smart_now,
                         device,
@@ -8306,7 +8182,7 @@ async def monitor_smart_automation():
 
                     continue
 
-                if disk_type != "HDD":
+                if disk_type == "UNKNOWN":
                     continue
 
                 pending = smart_automation_pending.get(
@@ -8374,11 +8250,10 @@ async def monitor_smart_automation():
 
                     continue
 
-                await asyncio.to_thread(
-                    read_smart_now,
-                    device,
-                    "automation-natural-wake"
-                )
+                reading = await asyncio.to_thread(read_smart_now,device,"automation-natural-wake")
+                if not reading:
+                    smart_automation_pending.pop(device,None)
+                    continue
 
                 mark_smart_automation_slot_completed(
                     device,
@@ -9359,10 +9234,7 @@ async def monitor_safe_smart_history():
 
             # Never automatically query SMART on mechanical HDDs,
             # including USB HDDs.
-            if disk_type not in (
-                "SSD",
-                "FLASH"
-            ):
+            if protected_drive(device,disk_type):
                 continue
 
             last_read = smart_history_last_auto_read.get(
@@ -9412,17 +9284,19 @@ def read_smart_now(
     history_source="smart-read"
 ):
 
+    kind = get_disk_type(device, SYS_BLOCK / device)
+    protected = protected_drive(device,kind)
+    explicit = history_source in ("first-install","manual-refresh","full-check")
+    if protected and not explicit and not hdd_is_confirmed_awake_for_automation(device, SYS_BLOCK/device)[0]:
+        return None
+    if protected and explicit:
+        wake_audit.record(device,history_source,"smart")
     if device.startswith("nvme"):
-
-        smart = get_nvme_smart(
-            device
-        )
-
+        smart = get_nvme_smart(device)
     else:
-
-        smart = get_ata_smart(
-            device
-        )
+        smart = get_ata_smart(device,guarded=protected and not explicit, source=history_source)
+    if smart is None:
+        return None
 
     smart["status"] = "AVAILABLE"
 
@@ -9470,29 +9344,15 @@ def get_smart_data(
         "status"
     )
 
-    # SSD/NVMe and removable flash media have no mechanical HDD
-    # standby state to preserve. Read once automatically, then serve
-    # the cache until a manual refresh.
-    if disk_type in (
-        "SSD",
-        "FLASH"
-    ):
-
+    if not protected_drive(device,disk_type):
         if cached is None:
+            result = read_smart_now(device)
+            if result is not None:
+                return result
+        else:
+            return dict(cached,cached=True)
 
-            return read_smart_now(
-                device
-            )
-
-        result = dict(
-            cached
-        )
-
-        result["cached"] = True
-
-        return result
-
-    # Mechanical HDD SMART is cache/manual-only during normal monitoring.
+    # Dashboard polling serves protected disks from cache only.
     # This avoids SMART traffic becoming a wake event or resetting idle timers
     # on controllers/bridges with unusual power-management behavior.
 
@@ -12309,7 +12169,7 @@ def update_smart_full_check_state(
         )
 
 
-def smart_full_check_worker():
+def smart_full_check_worker(reason="full-check"):
 
     devices = get_devices()
 
@@ -12363,11 +12223,9 @@ def smart_full_check_worker():
 
                 if disk_type == "HDD":
 
-                    # This global check is an explicit user action.
+                    # Initial setup or a manually started full check.
                     # Waking sleeping HDDs is intentional here.
-                    wake = wake_disk_for_smart(
-                        device
-                    )
+                    wake = wake_disk_for_smart(device, reason)
 
                     manual_awake_until[
                         device
@@ -12375,7 +12233,7 @@ def smart_full_check_worker():
 
                 smart = read_smart_now(
                     device,
-                    "full-check"
+                    reason
                 )
 
             except Exception as exc:

@@ -4,7 +4,15 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
-## Beta 10 — Diagnostic overview and night analysis
+## Beta 11 — Standby protection and wake audit
+
+**Initial setup still intentionally wakes drives.** Starting with a fresh empty cache triggers a complete SMART check and initial capacity scan. Keep the existing cache mounted during upgrades. Manual SMART checks and confirmed benchmarks may also wake drives.
+
+After setup, protected drives (including USB) require fresh block activity from the same disk sequence for capacity updates and automatic SMART. Missing evidence leaves cached values in place. A single guarded ATA/SAT check replaces automatic probing across multiple modes. Incompatible USB bridges may require manual checks. Open descriptors alone no longer qualify. Process tracking uses procfs mount IDs, link text and sysfs device numbers without following descriptor targets.
+
+System Analysis shows the last 100 logged operations in the selected period, with separate totals for explicit dd wake commands and all audit entries. The local cache retains audit data for up to 90 days of activity. Diagnostic downloads include counts only. Attempts do not establish that a drive physically spun up. Other applications and host activity are outside this audit.
+
+## Diagnostic overview and night analysis
 
 Reports start with an assessment, time coverage by metric and a night summary for midnight to 06:00 in the browser time zone. Multiple nights are aggregated. Percentages describe observed intervals within the selected period, not attribution accuracy. Daylight saving changes count toward actual elapsed time. No calendar dates or zone names are included in the exported text.
 
@@ -57,7 +65,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.10`
+- Frontend: `0.32.108-beta.11`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

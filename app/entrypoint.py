@@ -844,7 +844,7 @@ async def run_startup_smart_check_with_first_install():
     await asyncio.sleep(3)
 
     await asyncio.to_thread(
-        main.smart_full_check_worker
+        main.smart_full_check_worker, "first-install"
     )
 
     state = main.get_smart_full_check_state()

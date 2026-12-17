@@ -1,3 +1,8 @@
+if __package__:
+    from . import wake_audit
+else:
+    import wake_audit
+
 """Explicit, authenticated sequential drive test. No periodic scheduling."""
 import mmap
 import os
@@ -101,6 +106,7 @@ def run_test(payload):
     base = identity(payload.device,payload.sequence)
     if int((base/"size").read_text())*512 < COUNT*BLOCK:
         raise HTTPException(400,"small")
+    wake_audit.record(base.name,"benchmark","test")
     fd = os.open("/dev/"+base.name,os.O_RDONLY|os.O_DIRECT|os.O_NOFOLLOW)
     try:
         info = os.fstat(fd)

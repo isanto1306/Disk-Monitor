@@ -18,6 +18,7 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY BETA_VERSION /app/BETA_VERSION
+COPY app/wake_audit.py /app/wake_audit.py
 COPY app/main.py /app/main.py
 COPY app/entrypoint.py /app/entrypoint.py
 COPY app/entrypoint_header_stable.py /app/entrypoint_header_stable.py
@@ -31,7 +32,7 @@ COPY app/io_activity.py /app/io_activity.py
 COPY app/system_analysis.py /app/system_analysis.py
 COPY app/power_profiles.json /app/power_profiles.json
 COPY static/ /app/static/
-RUN python -m py_compile /app/report_summary.py /app/io_diagnosis.py /app/network_activity.py /app/io_activity.py /app/benchmark.py /app/board_info.py /app/main.py /app/entrypoint.py /app/entrypoint_header_stable.py /app/email_notifications.py /app/system_analysis.py
+RUN python -m py_compile /app/wake_audit.py /app/report_summary.py /app/io_diagnosis.py /app/network_activity.py /app/io_activity.py /app/benchmark.py /app/board_info.py /app/main.py /app/entrypoint.py /app/entrypoint_header_stable.py /app/email_notifications.py /app/system_analysis.py
 RUN mkdir -p /app/cache
 
 EXPOSE 8999
