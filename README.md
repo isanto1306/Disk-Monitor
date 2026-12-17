@@ -4,7 +4,13 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
-## Beta 8 — I/O diagnosis and media activity
+## Beta 9 — Private diagnostic download
+
+Choose a period in System Analysis and use the download button beside Refresh. The browser requests that full period from the local monitor, ignoring device and hour filters, and constructs a Markdown report locally. It never submits a report to an AI service. A suggested analysis prompt, measured coverage, resource statistics, leading I/O intervals, media process and network summaries are included. Rankings cover available records only.
+
+The export uses fixed diagnostic terms and numeric measurements. Relative minutes replace dates and clock times. Devices, interfaces, peers and custom services receive report-local aliases. IP addresses, user labels, container IDs, raw paths and hardware identifiers are excluded. Recognizable standard software names and workload patterns may still be sensitive. Review the report before sharing. Run node tests/test_private_report.js to test the exporter.
+
+## I/O diagnosis and media activity
 
 System Analysis groups adjacent minute samples into episodes for I/O pressure or wait at 20% or above, observed Plex scanner processes, mergerFS transfers and ZimaOS Files, Movies and Photos. Service episodes use a 1 MiB per device per interval threshold or a detected media tool for the three ZimaOS services. Duration is sampled coverage. The most recent 200 completed episodes and active episodes are retained in each response. Full-period service totals and peak process counts are separate.
 
@@ -43,7 +49,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.8`
+- Frontend: `0.32.108-beta.9`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

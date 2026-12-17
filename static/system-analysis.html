@@ -3,6 +3,7 @@
 #saDialog[open]{display:flex;flex-direction:column}
 #saDialog .sa-fixed{flex:none;padding:16px 20px;background:#1d2a36;border-bottom:1px solid rgba(91,156,255,.52);overflow-wrap:anywhere}
 #saDialog .sa-toolbar{margin:12px 0 0}
+.sa-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 #saStatus{flex:1;text-align:center;min-width:0}
 #saScroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 20px 20px;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#658bb6 #13202c}
 #saScroll::-webkit-scrollbar{width:5px}
@@ -96,20 +97,20 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 .sa-state-slow{color:#ffc26d}
 .sa-state-unknown{color:#98aabe}
 #saDialog .sa-choices{display:flex;flex-wrap:wrap;gap:8px;max-width:100%}
-#saDialog .sa-choices button,#saDialog #saRefresh,#saDialog #saSave,#saDialog #saWatts{
+#saDialog .sa-choices button,#saDialog #saRefresh,#saDialog #saReport,#saDialog #saSave,#saDialog #saWatts{
  border:1px solid rgba(91,156,255,.34);background:rgba(91,156,255,.07);color:#9fb3c5;
  border-radius:7px;padding:8px 11px;font-size:12px;font-weight:700;min-height:32px;line-height:14px
 }
-#saDialog .sa-choices button[aria-pressed=true],#saDialog :is(.sa-choices button,#saRefresh,#saSave):is(:hover,:active):enabled,#saDialog #saWatts:focus{
+#saDialog .sa-choices button[aria-pressed=true],#saDialog :is(.sa-choices button,#saRefresh,#saReport,#saSave):is(:hover,:active):enabled,#saDialog #saWatts:focus{
  background:rgba(91,156,255,.20);border-color:rgba(91,156,255,.60);color:#d2e1ff
 }
-#saDialog :is(.sa-choices button,#saRefresh,#saSave,#saWatts):focus-visible{outline:2px solid #73adf3;outline-offset:2px}
+#saDialog :is(.sa-choices button,#saRefresh,#saReport,#saSave,#saWatts):focus-visible{outline:2px solid #73adf3;outline-offset:2px}
 #saDialog .sa-choices button:disabled{opacity:1;cursor:wait}
 #saDialog #saSave{margin-left:auto}
 #saProfileLabel{font-size:12px;color:#aab8c8}
 @media(max-width:820px){
  #saStatus{order:3;flex:0 0 100%}
- #saDialog #saRefresh{margin-left:auto}
+ #saDialog .sa-actions{margin-left:auto}
 }
 @media(max-width:560px){
  #saDialog #saPeriod{flex:1 0 100%;gap:4px}
@@ -131,7 +132,7 @@ button.setAttribute("aria-haspopup","dialog");
 button.innerHTML='<svg viewBox="0 1 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>';
 header.insertBefore(button,document.getElementById("settingsButton"));
 const dialog=document.createElement("dialog");dialog.id="saDialog";
-dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-toolbar"><div id="saPeriod" class="sa-choices" role="group"></div><span id="saStatus" role="status" class="sa-detail"></span><button id="saRefresh" type="button"></button></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><div id="saMode" class="sa-choices" role="group"></div><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
+dialog.innerHTML='<div class="sa-fixed"><div class="sa-head"><h2 id="saTitle"></h2><button id="saClose" class="disk-details-close" type="button">✕</button></div><div class="sa-toolbar"><div id="saPeriod" class="sa-choices" role="group"></div><span id="saStatus" role="status" class="sa-detail"></span><div class="sa-actions"><button id="saReport" type="button"></button><button id="saRefresh" type="button"></button></div></div></div><div id="saScroll" tabindex="0" role="region" aria-labelledby="saTitle"><div id="saContent"></div><section class="sa-panel"><h3 id="saProfileTitle"></h3><form id="saProfileForm"><div id="saMode" class="sa-choices" role="group"></div><label for="saWatts" id="saProfileLabel"></label><input id="saWatts" type="number" min="0" max="200" step="0.1"><button id="saSave" type="submit"></button></form><div class="sa-note" id="saProfileNote"></div></section></div>';
 document.body.append(dialog);
 const $=id=>document.getElementById(id);
 const lang=()=> (document.documentElement.lang||"en").toLowerCase().split("-")[0];
@@ -425,7 +426,118 @@ function editMode(){
  $("saWatts").disabled=!manual;$("saWatts").required=manual;
  $("saWatts").hidden=$("saProfileLabel").hidden=!manual;
 }
+const reportText=(de,en,fr,pt,es)=>({de,en,fr,pt,es}[lang()]||en);
+function buildPrivateReport(d,period){
+ // Only emit fixed vocabulary, numeric measurements and report-local aliases.
+ // Never interpolate a raw string from telemetry, including keys and labels.
+ const t=reportText, finite=Number.isFinite;
+ const aliases=new Map();
+ function alias(prefix,value){
+  if(!aliases.has(prefix))aliases.set(prefix,new Map());
+  const m=aliases.get(prefix);
+  if(!m.has(value))m.set(value,prefix+"-"+(m.size+1));
+  return m.get(value);
+ }
+ const fixed=(v,allowed,other="—")=>allowed.includes(v)?v:other;
+ const drive=v=>alias(/^nvme/.test(v)?"NVMe":/^md\d/.test(v)?"RAID":"Disk",v);
+ const service=v=>fixed(v,["mergerfs.service","icewhale-files.service","zimaos-movies.service","zimaos-photos.service","docker.service","systemd-journald.service","cron.service"],alias(/^Docker |^Podman /.test(v)?"Container":"Service",v));
+ const process=v=>fixed(v,["ffmpeg","ffprobe","mediainfo","Plex Media Scanner","Plex Media Scan","Plex Transcoder","mergerfs","zimaos-movies","zimaos-photos","icewhale-files","usb-storage","service"],alias("Process",v));
+ const num=(v,n=2)=>finite(v)?String(Number(v.toFixed(n))):"—";
+ const size=v=>!finite(v)?"—":v>=1073741824?num(v/1073741824)+" GiB":v>=1048576?num(v/1048576)+" MiB":num(v/1024)+" KiB";
+ const base=d.start;
+ const when=v=>finite(v)&&finite(base)?"+"+num((v-base)/60,0):"—";
+ const a=d.activity||{}, diag=d.diagnosis||{}, net=d.network||{}, s=d.summary||{};
+ const lines=[],add=(...args)=>lines.push(...args),section=title=>add("","## "+title,"");
+ function grid(head,rows){
+  if(!rows.length){add("—");return}
+  add("| "+head.join(" | ")+" |","|"+head.map(()=>" --- ").join("|")+"|");
+  for(const row of rows)add("| "+row.join(" | ")+" |");
+ }
+ const avg=t("Mittel","Mean","Moyenne","Média","Media"),samples=t("Messungen","Samples","Mesures","Medições","Mediciones");
+ const read=t("Lesen","Read","Lecture","Leitura","Lectura"),write=t("Schreiben","Write","Écriture","Escrita","Escritura");
+ const device=t("Laufwerk","Drive","Disque","Disco","Disco"),svc=t("Dienst","Service","Service","Serviço","Servicio");
+ const peak=t("I/O-Spitzen","I/O peaks","Pics E/S","Picos E/S","Picos E/S");
+ add("# Disk Monitor · "+t("Diagnoseprotokoll","Diagnostic report","Rapport de diagnostic","Relatório de diagnóstico","Informe de diagnóstico"),"",
+ t("Auftrag an die KI: Erkläre zuerst in drei einfachen Sätzen, was auffällt. Trenne Messwerte von Vermutungen. Nenne höchstens drei wahrscheinliche Engpässe mit Belegen und je einem risikoarmen Prüfschritt. Weise auf fehlende Daten hin.",
+ "AI task: Start with three plain sentences. Separate observations from hypotheses. Rank up to three likely bottlenecks with evidence and one low-risk check each. Mention missing data.",
+ "Pour l’IA : commence par trois phrases simples. Sépare les faits des hypothèses. Classe au plus trois goulots avec les preuves et une vérification prudente par point. Signale les données manquantes.",
+ "Para a IA: começa com três frases simples. Separa factos de hipóteses. Ordena até três gargalos com evidências e uma verificação segura para cada um. Indica os dados em falta.",
+ "Para la IA: empieza con tres frases sencillas. Separa hechos de hipótesis. Ordena hasta tres cuellos de botella con pruebas y una comprobación segura por punto. Indica los datos que faltan."),"",
+ t("Pseudonymisiert. Zeiten in Minuten ab erster Messung. Kürzel gelten nur in diesem Bericht. Vor dem Teilen prüfen.",
+ "Pseudonymized. Minutes since first sample. Aliases apply only within this report. Review before sharing.",
+ "Pseudonymisé. Minutes depuis le premier relevé. Alias propres à ce rapport. Vérifier avant partage.",
+ "Pseudonimizado. Minutos desde a primeira medição. Identificadores só deste relatório. Rever antes de partilhar.",
+ "Seudonimizado. Minutos desde la primera medición. Alias solo para este informe. Revisar antes de compartir."));
+ section(t("Überblick","Overview","Résumé","Resumo","Resumen"));
+ add(fixed(period,["1h","24h","7d","30d","90d"])+" · "+num(d.count,0)+" "+samples+" · "+t("Erfasst","Covered","Couverture","Cobertura","Cobertura")+" "+num(d.coverage_seconds/3600)+" h · "+t("Letzte Messung","Last sample","Dernier relevé","Última medição","Última medición")+" "+when(d.latest?.ts)+" min",
+ "",peak+" (PSI full / iowait ≥ "+num(a.threshold)+" %) · "+num(a.count,0)+" "+samples+" · "+t("Dienstzuordnung","Service coverage","Suivi des services","Cobertura dos serviços","Cobertura de servicios")+" "+num(a.seconds/3600)+" h","");
+ if(d.problem||Date.now()/1000-d.latest?.ts>180)add(t("Achtung: Daten möglicherweise veraltet.","Warning: data may be stale.","Données potentiellement périmées.","Dados possivelmente desatualizados.","Datos posiblemente desactualizados."),"");
+ const metrics=[["cpu","CPU %"],["ram_pct","RAM %"],["ram_available","RAM "+t("verfügbar","available","disponible","disponível","disponible")+" GiB"],["swap_gib","Swap GiB"],["iowait","I/O wait %"],["io_pressure","PSI I/O full %"],["memory_pressure","PSI RAM full %"],["cpu_pressure","PSI CPU %"],["ffmpeg","FFmpeg"],["package_w","CPU package W"]];
+ grid([t("Messwert","Metric","Mesure","Métrica","Métrica"),avg,"Min","Max","n"],metrics.filter(([k])=>s[k]).map(([k,title])=>[title,num(s[k].avg),num(s[k].min),num(s[k].max),num(s[k].count,0)]));
+ const episodes=diag.episodes||[],events=episodes.filter(e=>e.kind==="io").sort((x,y)=>Math.max(y.psi,y.wait)-Math.max(x.psi,x.wait));
+ section(peak+" · Top "+Math.min(10,events.length)+" / "+events.length);
+ if(events.length){
+  const first=events[0],cause=first.candidates?.[0];
+  add(t("Stärkste Spitze","Highest peak","Pic maximal","Pico mais alto","Pico máximo")+" · "+when(first.start)+" … "+when(first.end)+" min · PSI "+num(first.psi)+" % · iowait "+num(first.wait)+" %");
+  if(cause)add(t("Prüfhinweis","Check","À vérifier","Verificar","Revisar")+" · "+drive(cause[0])+" ≥ 90 % · "+t("Größtes Datenvolumen auf diesem Laufwerk","Most bytes on this drive","Volume dominant sur ce disque","Maior volume neste disco","Mayor volumen en este disco")+" · "+service(cause[1])+" ("+num(cause[2])+"/"+num(first.samples)+")");
+  add("");
+ }
+ if(diag.count>episodes.length)add(t("Ältere Zeiträume teilweise nicht enthalten.","Some older intervals omitted.","Certains intervalles anciens sont omis.","Alguns intervalos antigos omitidos.","Se omiten algunos intervalos antiguos."),"");
+ add(t("D = wartend. Gleichzeitige Aktivität und offene mergerFS-Dateien beweisen keine Ursache. RAID und Einzellaufwerke nicht addieren. — = keine Angabe.",
+ "D = waiting. Overlap and open mergerFS files do not prove causation. Do not sum RAID and member disks. — = unavailable.",
+ "D = attente. Simultanéité et fichiers mergerFS ouverts ne prouvent pas la cause. Ne pas additionner RAID et disques. — = indisponible.",
+ "D = espera. Simultaneidade e ficheiros mergerFS abertos não provam a causa. Não somar RAID e discos. — = indisponível.",
+ "D = espera. La coincidencia y los archivos mergerFS abiertos no prueban la causa. No sumar RAID y discos. — = sin datos."),"");
+ const peer=ip=>alias("Peer",ip);
+ for(const e of events.slice(0,10)){
+  add("### "+when(e.start)+" … "+when(e.end)+" min · ≈ "+num(e.seconds/60,1)+" min · "+num(e.samples,0)+" "+samples,"",
+  "- Max PSI full "+num(e.psi)+" % · Max iowait "+num(e.wait)+" % · Plex Scanner "+num(e.scans)+"/"+num(e.samples));
+  const emit=(key,values)=>{if(values.length)add("- "+key+" · "+values.join(", "))};
+  emit(device+" ≥ 90 % · "+samples,(e.busy||[]).map(([v,n])=>drive(v)+" × "+num(n)));
+  emit("I/O",(e.io||[]).map(([v,k,o,b])=>drive(v)+" / "+service(k)+" "+(o==="r"?read:write)+" "+size(b)));
+  emit("D · "+samples,(e.blocked||[]).map(([k,c,v])=>service(k)+" / "+process(c)+" × "+num(v)));
+  emit("mergerFS · "+samples,(e.clients||[]).map(([k,c,v])=>service(k)+" / "+process(c)+" × "+num(v)));
+  emit("TCP TX",(e.peers||[]).map(([ip,v])=>peer(ip)+" "+size(v)));
+  if(e.limited||e.coverage<e.samples)add("- "+t("Prozessdaten lückenhaft","Partial process data","Données de processus partielles","Dados de processos parciais","Datos de procesos parciales"));
+  add("");
+ }
+ const io=Object.entries(a.devices||{}).flatMap(([v,g])=>Object.entries(g).map(([k,[x,y]])=>[v,k,x,y])).sort((x,y)=>y[2]+y[3]-x[2]-x[3]);
+ section("I/O · Top 25 / "+num(io.length));
+ grid([device,svc,read,write],io.slice(0,25).map(([v,k,x,y])=>[drive(v),service(k),size(x),size(y)]));
+ section(t("Medienprozesse","Media processes","Processus multimédias","Processos multimédia","Procesos multimedia")+" · Top 15");
+ grid([svc,t("Prozess","Process","Processus","Processo","Proceso"),"Max","Max D",read,write,samples],[...(diag.tools||[])].sort((a,b)=>b[2]-a[2]).slice(0,15).map(([k,c,m,b,x,y,n,v])=>[service(k),process(c),num(m),num(b),v?size(x):"—",v?size(y):"—",num(n)]));
+ section(t("Netzwerk","Network","Réseau","Rede","Red"));
+ grid(["Link","Mbit/s","RX","TX","Max RX Mbit/s","Max TX Mbit/s","h"],Object.entries(net.links||{}).slice(0,16).map(([k,[speed,x,y,mx,my,dt]])=>[alias("NIC",k),num(speed),dt?size(x):"—",dt?size(y):"—",dt?num(mx/125000):"—",dt?num(my/125000):"—",num(dt/3600)]));
+ add("",t("TCP-Stichproben können kurze Verbindungen verpassen. Richtung und Dienst sind Schätzungen. Öffentliche IP bedeutet nicht automatisch Zugriff von außen.","TCP samples may miss short sessions. Direction and service are estimates. Public IP does not imply inbound access.","Les relevés TCP peuvent manquer des sessions courtes. Sens et service estimés. IP publique ne signifie pas accès entrant.","Amostras TCP podem omitir sessões curtas. Sentido e serviço estimados. IP público não implica acesso externo.","Las muestras TCP pueden omitir sesiones cortas. Sentido y servicio estimados. IP pública no implica acceso entrante."),"");
+ if(net.cut||!net.ok)add(t("TCP-Daten unvollständig","Incomplete TCP data","Données TCP incomplètes","Dados TCP incompletos","Datos TCP incompletos"),"");
+ grid(["Peer · Top 15","Type","TCP",svc,"RX","TX",peak+" / n"],[...(net.peers||[])].sort((x,y)=>y[9]-x[9]||y[7]-x[7]).slice(0,15).map(([ip,k,direction,port,f,l,x,y,c,e])=>[peer(ip),fixed(k,["lan","vpn","public","bridge","unknown"]),fixed(direction,["in","out","?"]),fixed(port,["SMB","NFS","HTTPS","HTTP","SSH","Plex","Jellyfin / Emby","Disk Monitor"]),size(x),size(y),num(e)+"/"+num(c)]));
+ return lines.join("\n")+"\n";
+}
+async function downloadPrivateReport(){
+ const btn=$("saReport"),period=$("saPeriod").value;
+ if(btn.disabled)return;
+ btn.disabled=true;
+ try{
+  // Export the entire selected period, independently of local table filters.
+  const response=await fetch("/api/system-analysis?period="+encodeURIComponent(period),{cache:"no-store"});
+  if(!response.ok)throw Error();
+  const snapshot=await response.json();
+  if(!snapshot.latest||!snapshot.count){
+   window.alert(reportText("Keine Messungen in diesem Zeitraum.","No samples for this period.","Aucune mesure sur cette période.","Sem medições neste período.","Sin mediciones en este periodo."));return;
+  }
+  const blob=new Blob([buildPrivateReport(snapshot,period)],{type:"text/markdown;charset=utf-8"});
+  const url=URL.createObjectURL(blob),link=el("a");
+  try{
+   link.href=url;link.download="Disk-Monitor-"+(["1h","24h","7d","30d","90d"].includes(period)?period:"report")+".md";
+   document.body.append(link);link.click();
+  }finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
+ }catch(_){window.alert(reportText("Protokoll konnte nicht erstellt werden.","Could not create report.","Impossible de créer le rapport.","Não foi possível gerar o relatório.","No se pudo crear el informe."))}
+ finally{btn.disabled=false}
+}
 function labels(){
+  $("saReport").textContent=reportText("↓ Protokoll","↓ Report","↓ Rapport","↓ Relatório","↓ Informe");
+  $("saReport").title=reportText("Pseudonymisiertes Protokoll für den gesamten Zeitraum herunterladen (.md). Vor dem Teilen prüfen.","Download a pseudonymized report for the entire period (.md). Review before sharing.","Télécharger le rapport pseudonymisé de toute la période (.md). Vérifier avant partage.","Transferir relatório pseudonimizado de todo o período (.md). Rever antes de partilhar.","Descargar informe seudonimizado de todo el periodo (.md). Revisar antes de compartir.");
+  $("saReport").setAttribute("aria-label",$("saReport").title);
   $("saPeriod").setAttribute("aria-label",tr("Zeitraum","Period"));
   button.title=tr("Systemanalyse","System analysis");button.setAttribute("aria-label",button.title);
   $("saTitle").textContent=button.title;$("saRefresh").textContent=tr("Aktualisieren","Refresh");
@@ -893,6 +1005,7 @@ button.addEventListener("click",()=>{
 document.addEventListener("visibilitychange",autoRefresh);
 $("saClose").addEventListener("click",()=>dialog.close());
 dialog.addEventListener("close",()=>{if(boardDialog.open)boardDialog.close();if(help.open)help.close();clearInterval(timer);timer=null;button.focus()});
+$("saReport").addEventListener("click",downloadPrivateReport);
 $("saRefresh").addEventListener("click",load);
 $("saWatts").addEventListener("input",()=>dirty=true);
 $("saProfileForm").addEventListener("submit",async e=>{e.preventDefault();const raw=$("saWatts").value.trim(),v=$("saMode").value==="manual"?Number(raw):null;if(v!==null&&(!Number.isFinite(v)||v<0||v>200))return;$("saSave").disabled=true;try{const response=await fetch("/api/system-analysis/ram-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({watts:v,automatic:$("saMode").value==="auto"})});if(!response.ok)throw Error("HTTP "+response.status);dirty=false;await load()}catch(e){$("saStatus").textContent=tr("Speichern fehlgeschlagen: ","Save failed: ")+e.message}finally{$("saSave").disabled=false}});
