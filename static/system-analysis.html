@@ -147,6 +147,11 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 #saDetail .sa-tablewrap{scrollbar-width:thin}
 #saDetail .sa-tablewrap::-webkit-scrollbar{display:block;height:5px}
 #saDetail select{max-width:100%}
+#saDetail .sa-wake-totals table{white-space:normal;min-width:780px;font-size:13px}
+#saDetail .sa-wake-totals th,#saDetail .sa-wake-totals td{padding:7px 5px}
+#saDetail .sa-wake-totals :is(th,td):last-child{width:24%;overflow-wrap:anywhere;text-align:left}
+#saDetail .sa-wake-totals :is(th,td):first-child{position:sticky;left:0;background:#13202a}
+#saDialog .sa-private input[type=checkbox]{width:16px;height:16px;padding:0;vertical-align:middle;accent-color:#6baafa}
 #saDialog:has(#saDetail[open]) #saScroll{overflow:hidden}
 </style>
 <script id="disk-monitor-system-analysis-script">
@@ -472,7 +477,44 @@ function showPrivateMap(){
  box.append(head,el("p","sa-note",t("Nicht teilen. Die letzten fünf Zuordnungen bleiben bis zum Neuladen dieses Tabs erhalten.","Do not share. The last five mappings are kept until this tab reloads.","Ne pas partager. Les cinq dernières tables disparaissent au rechargement.","Não partilhar. As últimas cinco tabelas são apagadas ao recarregar.","No compartir. Las últimas cinco tablas se borran al recargar.")),pick,body,clear);
  box.addEventListener("close",()=>box.remove(),{once:true});dialog.append(box);box.showModal();draw()
 }
-function buildPrivateReport(d,period,reportID="",privateRows=null){
+function mediaApp(key,activity){
+ const name=String(activity?.names?.[key]||activity?.apps?.[key]||"").toLowerCase();
+ if(/^(?:plex|plexmediaserver|plex-media-server)(?:[-_]\d+)?$/.test(name))return "Plex";
+ if(/^immich(?:[-_]immich)?[-_](?:server|machine[-_]learning|microservices)(?:[-_]\d+)?$/.test(name))return "Immich";
+ return "";
+}
+function mediaHints(e,a,showApps,service,t){
+ const hints=new Set();
+ if(e.scans>0)hints.add("Plex Media Scanner × "+Number(e.scans));
+ const keys=new Set([...(e.io||[]).filter(row=>row[2]==="r"&&row[3]>0).map(row=>row[1]),...(e.clients||[]).map(row=>row[0])]);
+ for(const k of keys){
+  const app=mediaApp(k,a);
+  if(k==="zimaos-movies.service"||k==="zimaos-photos.service"||app){
+   const label=app&&!showApps?service(k):app||service(k);
+   hints.add(label+" · "+t("Lesezugriff oder offener mergerfs-Zugriff","Read or open mergerfs handle","Lecture ou fichier mergerfs ouvert","Leitura ou ficheiro mergerfs aberto","Lectura o archivo mergerfs abierto"));
+  }
+ }
+ return [...hints];
+}
+function exportChoices(){
+ const t=reportText,box=el("dialog","sa-private"),head=el("div","sa-head");
+ const title=el("h3","",t("Protokoll teilen","Share report","Partager le rapport","Partilhar relatório","Compartir informe"));
+ title.id="saExportTitle";box.setAttribute("aria-labelledby",title.id);
+ const close=el("button","disk-details-close","✕");close.type="button";close.onclick=()=>box.close();
+ close.setAttribute("aria-label",$("saClose").getAttribute("aria-label"));
+ head.append(title,close);box.append(head);
+ function option(label){
+  const line=el("label"),input=el("input");input.type="checkbox";input.checked=false;
+  line.style.display="block";line.style.margin="12px 0";line.append(input," "+label);box.append(line);return input;
+ }
+ const apps=option(t("Plex und Immich bei erkannten Containern nennen","Name recognized Plex and Immich containers","Nommer les conteneurs Plex et Immich reconnus","Identificar contentores Plex e Immich reconhecidos","Identificar contenedores Plex e Immich reconocidos"));
+ const clock=option(t("Lokale Uhrzeiten ergänzen (HH:mm)","Include local times (HH:mm)","Ajouter les heures locales (HH:mm)","Incluir horas locais (HH:mm)","Incluir horas locales (HH:mm)"));
+ box.append(el("p","sa-note",t("Diese Angaben können Nutzungsgewohnheiten verraten. Vor dem Teilen prüfen.","These details may reveal habits. Review before sharing.","Ces détails peuvent révéler vos habitudes. Vérifiez avant de partager.","Estes dados podem revelar hábitos. Verifique antes de partilhar.","Estos datos pueden revelar hábitos. Revise antes de compartir.")));
+ const save=el("button","",$("saReport").textContent);save.type="button";
+ save.onclick=()=>{box.close();downloadPrivateReport({apps:apps.checked,clock:clock.checked})};
+ box.append(save);box.onclose=()=>box.remove();dialog.append(box);box.showModal();
+}
+function buildPrivateReport(d,period,reportID="",privateRows=null,options={}){
  // Only emit fixed vocabulary, numeric measurements and report-local aliases.
  // Never interpolate a raw string from telemetry, including keys and labels.
  const t=reportText, finite=Number.isFinite;
@@ -485,13 +527,17 @@ function buildPrivateReport(d,period,reportID="",privateRows=null){
  }
  const fixed=(v,allowed,other="—")=>allowed.includes(v)?v:other;
  const drive=v=>alias(/^nvme/.test(v)?"NVMe":/^md\d/.test(v)?"RAID":"Disk",v);
- const service=v=>fixed(v,["mergerfs.service","icewhale-files.service","zimaos-movies.service","zimaos-photos.service","docker.service","systemd-journald.service","cron.service"],alias(/^Docker |^Podman /.test(v)?"Container":"Service",v));
+ const serviceAlias=v=>fixed(v,["mergerfs.service","icewhale-files.service","zimaos-movies.service","zimaos-photos.service","docker.service","systemd-journald.service","cron.service"],alias(/^Docker |^Podman /.test(v)?"Container":"Service",v));
  const process=v=>fixed(v,["ffmpeg","ffprobe","mediainfo","Plex Media Scanner","Plex Media Scan","Plex Transcoder","mergerfs","zimaos-movies","zimaos-photos","icewhale-files","usb-storage","service"],alias("Process",v));
  const num=(v,n=2)=>finite(v)?String(Number(v.toFixed(n))):"—";
  const size=v=>!finite(v)?"—":v>=1073741824?num(v/1073741824)+" GiB":v>=1048576?num(v/1048576)+" MiB":num(v/1024)+" KiB";
  const base=d.start;
- const when=v=>finite(v)&&finite(base)?"+"+num((v-base)/60,0):"—";
+ const when=v=>finite(v)&&finite(base)?(options.clock?new Date(v*1000).toTimeString().slice(0,5)+" · ":"")+"+"+num((v-base)/60,0):"—";
  const a=d.activity||{}, diag=d.diagnosis||{}, net=d.network||{}, s=d.summary||{};
+ const service=v=>{
+   const label=serviceAlias(v),app=options.apps&&mediaApp(v,a);
+   return app?label+" ("+app+")":label;
+ };
  const lines=[],add=(...args)=>lines.push(...args),section=title=>add("","## "+title,"");
  function grid(head,rows){
   if(!rows.length){add("—");return}
@@ -516,7 +562,8 @@ function buildPrivateReport(d,period,reportID="",privateRows=null){
  if(d.wakeAudit&&!d.wakeAudit.error)add("",t("Disk Monitor ab Beta 11 · Aufweckbefehle (dd) / protokollierte Aktionen. Kein Nachweis eines tatsächlichen Anlaufens.","Disk Monitor since beta 11 · Wake commands (dd) / logged actions. Not proof of spin-up.","Disk Monitor depuis la bêta 11 · Commandes de réveil (dd) / actions enregistrées. Réveil non confirmé.","Disk Monitor desde a beta 11 · Comandos de ativação (dd) / ações registadas. Ativação não confirmada.","Disk Monitor desde la beta 11 · Órdenes de activación (dd) / acciones registradas. Activación no confirmada.")+" "+num(d.wakeAudit.wakes)+" / "+num(d.wakeAudit.count));
  if(d.wakeAudit?.summary?.length){
   section(t("Standby und Zugriffsmuster","Standby and access patterns","Veille et accès","Espera e acessos","Reposo y accesos"));
-  grid([device,"Σ","Active → Standby","≈ Standby","Idle","< beta16","I/O ≈ s"],d.wakeAudit.summary.map(x=>[drive(x.device),num(x.events),num(x.transitions),num(x.estimated),num(x.quiet),num(x.legacy),x.period?num(x.period):"—"]));
+  add(t("Gesamter Zeitraum. Kurze I/O-Pausen und Wiederholungen unter 60 s separat. Kein Nachweis eines Motorstarts.","Full period. I/O gaps and repeats below 60 s counted separately. No proof of spin-up.","Période entière. Pauses E/S et répétitions sous 60 s séparées. Démarrage non confirmé.","Período completo. Pausas e repetições abaixo de 60 s separadas. Arranque não confirmado.","Periodo completo. Pausas y repeticiones inferiores a 60 s separadas. Arranque sin confirmar."));
+  grid([device,"Σ","Active → Standby","Standby","I/O <60s","↻ <60s","≈ Standby","Idle","< beta16","I/O ≈ s"],d.wakeAudit.summary.map(x=>[drive(x.device),num(x.events),num(x.transitions),num(x.reported),num(x.conflict),num(x.repeated),num(x.estimated),num(x.quiet),num(x.legacy),x.period?num(x.period):"—"]));
  }
  if(d.wakeAudit?.first?.length){
   section(t("Erste Zugriffe nach Standby oder Ruhe · mögliche Auslöser","First access after standby or inactivity · possible triggers","Premiers accès après veille ou inactivité · causes possibles","Primeiros acessos após espera ou inatividade · causas possíveis","Primeros accesos tras reposo o inactividad · causas posibles"));
@@ -524,7 +571,7 @@ function buildPrivateReport(d,period,reportID="",privateRows=null){
   grid(["+ min",device,"Status","I/O Δ min","I/O",svc],d.wakeAudit.first.slice(0,20).map(e=>{
    const candidates=e.sources.map(([k,c,kind])=>(kind==="client"?"mergerfs? ":"")+[k==="—"?"":service(k),c?process(c):""].filter(Boolean).join("/"));
    if(e.local)candidates.unshift("Disk Monitor "+fixed(e.local[1],["dd","smart","test"]));
-   return [when(e.ts),drive(e.device),(e.v?(e.transition?"ACTIVE → ":""):"< beta16 · ")+fixed(e.status,["STANDBY","STANDBY_ESTIMATED","idle"]),num(e.idle/60,1),e.read&&e.write?"R+W":e.read?"R":e.write?"W":"—",candidates.join(", ")||"—"];
+   return [when(e.ts),drive(e.device),e.category==="conflict"?"I/O <60s":e.category==="repeated"?"↻ <60s":(e.v?(e.transition?"ACTIVE → ":""):"< beta16 · ")+fixed(e.status,["STANDBY","STANDBY_ESTIMATED","idle"]),num(e.idle/60,1),e.read&&e.write?"R+W":e.read?"R":e.write?"W":"—",candidates.join(", ")||"—"];
   }));
  }
  const rep=d.report;
@@ -613,7 +660,7 @@ function buildPrivateReport(d,period,reportID="",privateRows=null){
  }
  return lines.join("\n")+"\n";
 }
-async function downloadPrivateReport(){
+async function downloadPrivateReport(options={}){
  const btn=$("saReport"),period=$("saPeriod").value;
  if(btn.disabled)return;
  btn.disabled=true;
@@ -626,7 +673,7 @@ async function downloadPrivateReport(){
    window.alert(reportText("Keine Messungen in diesem Zeitraum.","No samples for this period.","Aucune mesure sur cette période.","Sem medições neste período.","Sin mediciones en este periodo."));return;
   }
   const id=crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8,"0").toUpperCase(),rows=[];
-  const blob=new Blob([buildPrivateReport(snapshot,period,id,rows)],{type:"text/markdown;charset=utf-8"});
+  const blob=new Blob([buildPrivateReport(snapshot,period,id,rows,options)],{type:"text/markdown;charset=utf-8"});
   const url=URL.createObjectURL(blob),link=el("a");
   try{
    link.href=url;link.download="Disk-Monitor-"+(["1h","24h","7d","30d","90d"].includes(period)?period:"report")+"-"+id+".md";
@@ -863,18 +910,21 @@ function renderWakeAudit(root,log){
  const legacy=t("Alt","Old","Ancien","Antigo","Anterior");
  const estimated=t("Geschätzt","Estimated","Estimé","Estimado","Estimado");
  const transition=t("Aktiv → Standby","Active → Standby","Actif → veille","Ativo → espera","Activo → reposo");
+ const short=t("I/O-Pause < 60 s","I/O gap < 60 s","Pause E/S < 60 s","Pausa E/S < 60 s","Pausa E/S < 60 s");
+ const repeat=t("Wiederholt < 60 s","Repeat < 60 s","Répété < 60 s","Repetido < 60 s","Repetido < 60 s");
  box.append(el("p","sa-note",t(
- "Letzte 100 Einträge. Alt = vor Beta 16. Minuten zeigen die I/O-Pause. Ein gemeldeter Statuswechsel belegt keinen Motorstart. Muster ab drei ähnlichen Abständen, auch ohne Standby.",
- "Last 100 entries. Old = before beta 16. Minutes show the I/O gap. A reported state change does not prove spin-up. Patterns require three similar intervals, even without standby.",
- "100 dernières entrées. Ancien = avant bêta 16. Durée de pause E/S en minutes. Un changement d’état ne prouve pas le démarrage du moteur. Motif dès trois intervalles similaires, même sans veille.",
- "Últimos 100 registos. Antigo = antes da beta 16. Pausa de E/S em minutos. Uma mudança de estado não confirma o arranque do motor. Padrão após três intervalos semelhantes, mesmo sem espera.",
- "Últimos 100 registros. Anterior = antes de beta 16. Pausa de E/S en minutos. Un cambio de estado no confirma el arranque del motor. Patrón desde tres intervalos similares, incluso sin reposo.")));
+ "Statistik für den gesamten Zeitraum, darunter die letzten 100 Einträge. Alt = vor Beta 16. Bei Standby-Meldungen zählen Wiederholungen innerhalb 60 s zuerst, dann kurze I/O-Pausen. Beide sind unsicher. Kein Nachweis eines Motorstarts.",
+ "Full-period totals, latest 100 details below. Old = before beta 16. Standby repeats within 60 s take priority over short I/O gaps. Both are uncertain. No proof of spin-up.",
+ "Toute la période, 100 derniers détails ci-dessous. Ancien = avant bêta 16. Les répétitions sous 60 s priment sur les courtes pauses E/S. Les deux sont incertaines. Démarrage non confirmé.",
+ "Todo o período, últimos 100 detalhes abaixo. Antigo = antes da beta 16. Repetições em 60 s têm prioridade sobre pausas curtas. Ambas incertas. Arranque não confirmado.",
+ "Periodo completo, últimos 100 detalles abajo. Anterior = antes de beta 16. Las repeticiones en 60 s tienen prioridad sobre pausas breves. Ambas inciertas. Arranque sin confirmar.")));
  if(log.summary?.length){
-   table(box,[t("Laufwerk","Drive","Disque","Disco","Disco"),t("Einträge","Entries","Entrées","Registos","Registros"),transition,
-    t("Nur gemeldet","Reported only","Signalé seul","Só comunicado","Solo informado"),estimated,gap,legacy,
+   const totals=el("div","sa-wake-totals");box.append(totals);
+   table(totals,[t("Laufwerk","Drive","Disque","Disco","Disco"),t("Einträge","Entries","Entrées","Registos","Registros"),transition,
+    t("Nur gemeldet","Reported only","Signalé seul","Só comunicado","Solo informado"),short,repeat,estimated,gap,legacy,
     t("I/O-Muster","I/O pattern","Motif E/S","Padrão E/S","Patrón E/S"),
     t("Häufige Hinweise","Frequent clues","Indices fréquents","Indícios frequentes","Indicios frecuentes")],
-    log.summary.map(x=>[x.device,x.events,x.transitions,x.events-x.transitions-x.estimated-x.quiet-x.legacy,x.estimated,x.quiet,x.legacy,
+    log.summary.map(x=>[x.device,x.events,x.transitions,x.reported??0,x.conflict??0,x.repeated??0,x.estimated,x.quiet,x.legacy,
       x.period?"≈ "+x.period+" s":"—",x.top.map(([name,n])=>name+" × "+n).join(" · ")||"—"]));
  }
  if(!first.length)box.append(el("p","sa-note",t("Noch kein erster Zugriff erfasst.","No first access recorded.","Aucun premier accès enregistré.","Nenhum primeiro acesso registado.","Sin primeros accesos registrados.")));
@@ -898,7 +948,7 @@ function renderWakeAudit(root,log){
     if(e.local)candidates.unshift("Disk Monitor · "+reason[e.local[0]]+" · "+op[e.local[1]]);
     const state=e.status==="STANDBY"?"Standby":e.status==="STANDBY_ESTIMATED"?t("Standby geschätzt","Estimated standby","Veille estimée","Espera estimada","Reposo estimado"):t("Ruhe","Idle","Inactif","Inativo","Inactivo");
     const mode=e.read&&e.write?"R + W":e.read?t("Lesen","Read","Lecture","Leitura","Lectura"):e.write?t("Schreiben","Write","Écriture","Escrita","Escritura"):"I/O";
-    return [new Date(e.ts*1000).toLocaleString(locale()),e.device,e.v?(e.transition?transition:state):legacy+" · "+state,fmt(e.idle/60,1)+" min",mode,candidates.join("  •  ")||t("Unbekannt","Unknown","Inconnu","Desconhecido","Desconocido")];
+    return [new Date(e.ts*1000).toLocaleString(locale()),e.device,e.category==="conflict"?short:e.category==="repeated"?repeat:e.v?(e.transition?transition:state):legacy+" · "+state,fmt(e.idle/60,1)+" min",mode,candidates.join("  •  ")||t("Unbekannt","Unknown","Inconnu","Desconhecido","Desconocido")];
    }));
   }
   filter.onchange=()=>{wakeDrive=filter.value;draw()};area.className="wake-first";draw();
@@ -1010,6 +1060,8 @@ function renderActivity(root,a,last,diag,labels={}){
     detail.replaceChildren();
     note(detail,time(e.start)+" – "+time(e.end)+" · ≈ "+fmt(e.seconds/60,1)+" min · "+e.samples+" "+obs+(e.ongoing?t(" · zuletzt aktiv"," · active at last sample"," · actif au dernier relevé"," · ativo na última medição"," · activo en la última medición"):""));
     note(detail,"Max PSI full "+fmt(e.psi,2)+" % · Max iowait "+fmt(e.wait,2)+" % · Plex Media Scanner "+e.scans+" / "+e.samples);
+    const clues=mediaHints(e,a,true,clean,t);
+    if(clues.length)note(detail,t("Medienaktivität · ein automatischer Scan ist nicht belegt","Media activity · automatic scan unconfirmed","Activité multimédia · analyse automatique non confirmée","Atividade multimédia · análise automática não confirmada","Actividad multimedia · análisis automático sin confirmar")+" · "+clues.join(" • "));
     const reason=e.candidates[0];
     if(reason){
      const [d,k,count]=reason;
@@ -1229,7 +1281,7 @@ document.addEventListener("visibilitychange",autoRefresh);
 $("saClose").addEventListener("click",()=>dialog.close());
 dialog.addEventListener("close",()=>{if(boardDialog.open)boardDialog.close();if(detailBox.open)detailBox.close();if(help.open)help.close();clearInterval(timer);timer=null;button.focus()});
 $("saMap").addEventListener("click",showPrivateMap);
-$("saReport").addEventListener("click",downloadPrivateReport);
+$("saReport").addEventListener("click",exportChoices);
 $("saRefresh").addEventListener("click",load);
 $("saWatts").addEventListener("input",()=>dirty=true);
 $("saProfileForm").addEventListener("submit",async e=>{e.preventDefault();const raw=$("saWatts").value.trim(),v=$("saMode").value==="manual"?Number(raw):null;if(v!==null&&(!Number.isFinite(v)||v<0||v>200))return;$("saSave").disabled=true;try{const response=await fetch("/api/system-analysis/ram-profile",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({watts:v,automatic:$("saMode").value==="auto"})});if(!response.ok)throw Error("HTTP "+response.status);dirty=false;await load()}catch(e){$("saStatus").textContent=tr("Speichern fehlgeschlagen: ","Save failed: ")+e.message}finally{$("saSave").disabled=false}});

@@ -16,6 +16,22 @@ function verify(s){
 }
 (async()=>{
  for(language of ["de","en","fr","es","pt"])verify(api.buildPrivateReport(fixture,secret));
+ const opts=(apps,clock)=>api.buildPrivateReport(fixture,"24h","",null,{apps,clock});
+ fixture.activity.names[docker]="immich-server";
+ const stamp=new Date(episode.start*1000).toTimeString().slice(0,5)+" · +0";
+ for(language of ["de","en","fr","es","pt"]){
+   for(const apps of [true,false])for(const clock of [true,false]){
+     const report=opts(apps,clock);verify(report);
+     assert.equal(report.includes("Container-1 (Immich)"),apps);
+     assert.equal(report.includes(stamp),clock);
+     assert(!report.includes("immich-server"));
+   }
+ }
+ fixture.activity.names[docker]="plex-"+secret;
+ verify(opts(true,true));
+ fixture.activity.names[docker]="plex";
+ assert(opts(true,false).includes("Container-1 (Plex)"));
+ fixture.activity.names[docker]=secret;
  await api.downloadPrivateReport();
  assert.equal(clicks,1);assert(/^Disk-Monitor-24h-[A-F0-9]{8}\.md$/.test(filename));assert.equal(nodes.saMap.hidden,false);verify(await download.text());
  assert(!nodes.saReport.disabled);

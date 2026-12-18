@@ -40,10 +40,13 @@ def history(cutoff):
         try:
             count,wakes = db.execute("SELECT COUNT(*),COUNT(CASE WHEN operation='dd' THEN 1 END) FROM attempts WHERE ts>=?",(cutoff,)).fetchone()
             rows = db.execute("SELECT ts,device,reason,operation FROM attempts WHERE ts>=? ORDER BY ts DESC LIMIT 100",(cutoff,)).fetchall()
-            first=[]
+            details=deque(maxlen=100)
+            events=()
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='first_io'").fetchone():
-                first=[json.loads(r[0]) for r in db.execute("SELECT payload FROM first_io WHERE ts>=? ORDER BY ts DESC LIMIT 100",(cutoff,))]
-            return {"count":count,"wakes":wakes,"events":rows,"first":first,"summary":summary(first,cutoff)}
+                cursor=db.execute("SELECT payload FROM first_io WHERE ts>=? ORDER BY ts,rowid",(cutoff,))
+                events=(json.loads(row[0]) for row in cursor)
+            totals=summary(events,cutoff,details)
+            return {"count":count,"wakes":wakes,"events":rows,"first":list(reversed(details)),"summary":totals}
         finally:
             db.close()
     except (OSError,sqlite3.Error,ValueError):
@@ -82,30 +85,59 @@ def cadence(times):
     return hits.most_common(1)[0][0] if hits else None
 
 
-def summary(first,cutoff):
+# Conservative reporting rule, not a physical spin-down timer.
+SHORT_GAP = 60
+
+
+def summary(first,cutoff,details=None):
+    """Stream chronological rows, retaining only bounded detail and cadence samples."""
     with _lock:
         recent={d:[t for t in s["bursts"] if t>=cutoff] for d,s in _states.items()}
+    totals,counts,times,last_report={},{},{},{}
+    for e in first:
+        d=e["device"]
+        if d not in totals:
+            totals[d]=dict(device=d,events=0,transitions=0,estimated=0,quiet=0,
+                           legacy=0,reported=0,conflict=0,repeated=0)
+            counts[d]=Counter()
+            times[d]=deque(maxlen=128)
+        row=totals[d]
+        row["events"]+=1
+        times[d].append(e["ts"])
+        if "v" not in e:
+            category="legacy"
+        elif e["status"]=="idle":
+            category="quiet"
+        elif e["status"]=="STANDBY_ESTIMATED":
+            category="estimated"
+        else:
+            previous=last_report.get(d)
+            last_report[d]=e["ts"]
+            if previous is not None and 0<=e["ts"]-previous<SHORT_GAP:
+                category="repeated"
+            elif e.get("idle",0)<SHORT_GAP:
+                category="conflict"
+            else:
+                category="transitions" if e.get("transition") else "reported"
+        row[category]+=1
+        if details is not None:
+            details.append(dict(e,category=category))
+        labels=set()
+        for group,comm,kind,name,app in e.get("sources",[]):
+            if kind=="client":
+                continue
+            label=name or app or (group if group!="—" else comm)
+            if label:
+                labels.add(label)
+        counts[d].update(sorted(labels))
     result=[]
-    for d in sorted(set(recent)|{e["device"] for e in first}):
-        rows=[e for e in first if e["device"]==d]
-        period=cadence(recent.get(d,[])) or cadence(sorted(e["ts"] for e in rows))
-        if not rows and not period:
+    for d in sorted(set(recent)|set(totals)):
+        period=cadence(recent.get(d,[])) or cadence(list(times.get(d,())))
+        if d not in totals and not period:
             continue
-        counts=Counter()
-        for e in rows:
-            labels=set()
-            for group,comm,kind,name,app in e.get("sources",[]):
-                if kind=="client":
-                    continue
-                label=name or app or (group if group!="—" else comm)
-                if label:
-                    labels.add(label)
-            counts.update(sorted(labels))
-        result.append(dict(device=d,period=period,events=len(rows),
-            transitions=sum(e.get("transition",False) for e in rows),
-            estimated=sum(e.get("v")==16 and e["status"]=="STANDBY_ESTIMATED" for e in rows),
-            quiet=sum(e.get("v")==16 and e["status"]=="idle" for e in rows),
-            legacy=sum("v" not in e for e in rows),top=counts.most_common(3)))
+        row=totals.get(d,dict(device=d,events=0,transitions=0,estimated=0,quiet=0,
+                              legacy=0,reported=0,conflict=0,repeated=0))
+        result.append(dict(row,period=period,top=counts.get(d,Counter()).most_common(3)))
     return result
 
 
@@ -132,7 +164,7 @@ def observe(device, stats, now):
             item["bursts"].append(stats["timestamp"])
         if not previous["status"] and idle<QUIET:
             return
-        return dict(v=16,transition=previous["status"]=="STANDBY" and previous["transition"],ts=stats["timestamp"],device=device,idle=int(idle),
+        return dict(v=17,transition=previous["status"]=="STANDBY" and previous["transition"],ts=stats["timestamp"],device=device,idle=int(idle),
                     status=previous["status"] or "idle",read=change[2]*512,write=change[3]*512)
 
 

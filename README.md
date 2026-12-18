@@ -4,6 +4,12 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
+## Beta 17 — Standby consistency and report options
+
+Statistics cover all retained records in the selected period. Details show the latest 100, with up to 20 in the shared report. Since beta 16, recorded standby observations can be reassessed against the preceding I/O gap. Repeats within 60 seconds on the same drive take precedence over gaps below 60 seconds. Both are uncertain and excluded from the transition count. The threshold is a diagnostic heuristic. No physical spin-up is inferred. Older entries stay separate. Cadence uses recent samples.
+
+Media clues correlate observed Plex scanner activity, known Plex and Immich containers and ZimaOS media services with reads or open mergerfs handles during peaks. This does not establish a scheduled scan or its cause. Report options reset each time. Recognized Plex and Immich container labels and local HH:mm timestamps are opt-in. Existing system service and scanner categories remain visible. Review before sharing. No new drive probes or changes to the first-install SMART check.
+
 ## Beta 16 — Standby observations and recurring access
 
 One reported standby period can trigger one standby entry. Another needs a new active observation first. The summary distinguishes observed active-to-standby changes, initial standby reports, estimates, I/O gaps and legacy rows in the latest 100 entries. These are not physical spin-up counts. The most frequent sources are hints.
@@ -91,7 +97,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.16`
+- Frontend: `0.32.108-beta.17`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

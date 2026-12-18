@@ -56,6 +56,20 @@ class FirstIO(unittest.TestCase):
     def sample(self,t,n,seq="10"):
         return w.observe("sda",dict(seq=seq,reads=n,writes=0,sectors_read=n*8,sectors_written=0,timestamp=t),t)
 
+    def test_period_summary_and_fast_changes(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(w,"DB",Path(root)/"log.db"):
+            for i in range(110):
+                w.persist(dict(device="sdi",ts=1000+i*120,idle=90,v=16,status="STANDBY",transition=True))
+            for ts in (14200,14205,14212):
+                w.persist(dict(device="sdi",ts=ts,idle=3,v=17,status="STANDBY",transition=True))
+            r=w.history(0)
+            x=r["summary"][0]
+            self.assertEqual((x["events"],x["transitions"],x["conflict"],x["repeated"]),(113,110,1,2))
+            self.assertEqual(len(r["first"]),100)
+            self.assertEqual([e["category"] for e in r["first"][:3]],["repeated","repeated","conflict"])
+            self.assertEqual(w.history(14200)["summary"][0]["events"],3)
+            self.assertFalse(w.history(14213)["first"])
+
     def test_idle(self):
         for t in range(301):
             self.assertIsNone(self.sample(t,99))
