@@ -49,15 +49,67 @@ def opened(pid,ids,budget):
     return False
 
 
+def plex_mode(pid):
+    # Only retain a fixed category. Do not log paths, tokens or arguments.
+    try:
+        with (pid/"cmdline").open("rb") as f:
+            args=f.read(16384).split(b"\0")
+    except OSError:
+        return "unknown"
+    formats={value for flag,value in zip(args,args[1:]) if flag==b"-f"}
+    analysis=bool(formats & {b"null",b"chromaprint"})
+    stream=bool(formats & {b"hls",b"dash",b"ssegment",b"segment"}) and any(
+        flag in args for flag in (b"-segment_list",b"-hls_time",b"-segment_time",b"-dash_segment_type"))
+    if analysis==stream:
+        return "unknown"
+    return "analysis" if analysis else "stream"
+
+
 class Capture:
     def __init__(self,current,prev):
         self.prev=prev.get("logical",{})
         self.logical=current["logical"]={}
         self.groups={}
         self.candidates=[]
+        self.prior=prev.get("worker_ticks",{})
+        self.ticks=current["worker_ticks"]={}
+        self.workers=[]
+        self.dt=0
+        self.uptime=None
+        self.missing=0
+        self.truncated=False
+
+    def configure(self,proc,dt):
+        self.dt=dt
+        try:
+            self.uptime=float((proc/"uptime").read_text().split()[0])
+        except (OSError,ValueError,IndexError):
+            pass
+
+    def worker(self,pid,key,comm,owner,fields):
+        kind=tool(comm)
+        if kind not in ("ffmpeg","Plex Transcoder","Plex Media Scanner"):
+            return
+        if len(self.workers)>=64:
+            self.truncated=True
+            return
+        try:
+            hz=os.sysconf("SC_CLK_TCK")
+            ticks=int(fields[11])+int(fields[12])
+            rss=max(0,int(fields[21]))*os.sysconf("SC_PAGE_SIZE")/MIB
+            age=None if self.uptime is None else max(0,int(self.uptime-int(fields[19])/hz))
+            old=self.prior.get(key)
+            cpu=round(100*(ticks-old)/hz/self.dt,2) if old is not None and ticks>=old and self.dt>0 else None
+            self.ticks[key]=ticks
+            mode=plex_mode(pid) if kind=="Plex Transcoder" else "scanner" if kind=="Plex Media Scanner" else "unknown"
+            self.workers.append([owner,kind,pid.name,cpu,round(rss,2),age,mode])
+        except (ValueError,IndexError,OSError,OverflowError):
+            self.truncated=True
 
     def observe(self,pid,key,comm,owner,state,raw,delta):
         kind=tool(comm)
+        if raw is None:
+            self.missing+=1
         if kind or owner in SERVICES:
             entry=self.groups.setdefault((owner,kind or "service"),[0,0,0,0,0])
             entry[0]+=1
@@ -75,15 +127,15 @@ class Capture:
         old=self.prev.get(key,now)
         volume=sum(max(0,a-b) for a,b in zip(now,old))
         if volume>=MIB or kind or state=="D" or owner in SERVICES:
-            self.candidates.append((volume,pid,comm,owner,key[1]))
+            self.candidates.append((volume,pid,comm,owner,key[1],bool(kind or state=="D" or owner in SERVICES)))
 
     def finish(self,changes):
-        result={"groups":[[k,t,*v] for (k,t),v in self.groups.items()],"clients":[]}
+        result={"groups":[[k,t,*v] for (k,t),v in self.groups.items()],"clients":[],"workers":self.workers,"missing":self.missing,"limited":self.truncated}
         if not any(k=="mergerfs.service" and (r or w) for _,k,r,w in changes):
             return result
-        budget=[1536]
-        candidates=sorted(self.candidates,key=lambda x:x[0],reverse=True)
-        for _,pid,comm,owner,start in candidates[:32]:
+        budget=[3072]
+        candidates=sorted(self.candidates,key=lambda x:(x[5],x[0]),reverse=True)
+        for _,pid,comm,owner,start,_ in candidates[:64]:
             if budget[0]<=0:
                 break
             if opened(pid,mounts(pid),budget):
@@ -93,7 +145,7 @@ class Capture:
                         result["clients"].append([owner,comm])
                 except OSError:
                     pass
-        result["limited"]=len(candidates)>32 or budget[0]<=0
+        result["limited"] |= len(candidates)>64 or budget[0]<=0
         return result
 
 
@@ -110,6 +162,10 @@ class Episode:
         self.disks=Counter()
         self.candidates=Counter()
         self.limited=False
+        self.modes=Counter()
+        self.worker_peaks={}
+        self.missing=0
+        self.process_io=Counter()
 
     def add(self,r,a,d,scanning):
         self.end=r["ts"]
@@ -118,6 +174,18 @@ class Episode:
         self.scans+=int(scanning)
         self.coverage+=int("diagnosis" in a)
         self.limited |= d.get("limited",False)
+        self.missing+=int(bool(d.get("missing")))
+        seen=set()
+        for k,kind,pid,cpu,rss,age,mode in d.get("workers",[]):
+            key=(k,kind,mode)
+            seen.add(key)
+            peak=self.worker_peaks.setdefault(key,[None,0])
+            if cpu is not None:
+                peak[0]=max(peak[0] or 0,cpu)
+            peak[1]=max(peak[1],rss)
+        self.modes.update(sorted(seen))
+        for c,_,k,x,y in a.get("top",[]):
+            self.process_io[k,c]+=x+y
         self.psi=max(self.psi,r.get("io_pressure") or 0)
         self.wait=max(self.wait,r.get("iowait") or 0)
         for dev,k,x,y in a["changes"]:
@@ -140,6 +208,7 @@ class Episode:
             return [[*key,v] for key,v in counter.most_common(5) if v]
         return dict(kind=self.kind,start=self.start,end=self.end,seconds=self.seconds,
                     samples=self.samples,scans=self.scans,coverage=self.coverage,limited=self.limited,
+                    modes=[[*key,n,*self.worker_peaks[key]] for key,n in self.modes.most_common(10)],missing=self.missing,process_io=top(self.process_io),
                     psi=self.psi,wait=self.wait,candidates=top(self.candidates),io=top(self.io),blocked=top(self.blocked),
                     clients=top(self.clients),peers=self.peers.most_common(3),busy=self.disks.most_common(3))
 
@@ -149,6 +218,7 @@ class Summary:
         self.active={}
         self.done=deque(maxlen=200)
         self.tools={}
+        self.photos={}
         self.services={}
         self.count=0
 
@@ -181,6 +251,16 @@ class Summary:
             if name in MEDIA and key in SERVICES:
                 kinds.add(key)
         for dev,k,x,y in a["changes"]:
+            if k=="zimaos-photos.service" and y>0:
+                v=self.photos.setdefault(dev,dict(total=0,n=0,peak=0,ts=None,warnings=0,last=None,gaps=Counter()))
+                v["total"]+=y
+                v["n"]+=1
+                v["warnings"]+=int(a["event"])
+                if y>v["peak"]:
+                    v["peak"],v["ts"]=y,r["ts"]
+                if v["last"] is not None:
+                    v["gaps"][round((r["ts"]-v["last"])/60)]+=1
+                v["last"]=r["ts"]
             if k in SERVICES or k=="mergerfs.service":
                 v=self.services.setdefault((k,dev),[0,0,0])
                 v[0]+=x
@@ -200,6 +280,10 @@ class Summary:
         running=set(self.active)
         rows=[dict(v.result(),ongoing=True) for v in self.active.values()]
         rows.extend(reversed(self.done))
-        return dict(episodes=rows,count=self.count+len(running),
+        photos=[]
+        for dev,v in self.photos.items():
+            gap,hits=(v["gaps"].most_common(1) or [(None,0)])[0]
+            photos.append([dev,v["total"],v["n"],v["peak"],v["ts"],v["warnings"],gap if hits>=3 and hits*2>=v["n"]-1 else None])
+        return dict(photos=photos,episodes=rows,count=self.count+len(running),
                     tools=[[k,t,*v] for (k,t),v in self.tools.items()],
                     services=[[k,dev,*v] for (k,dev),v in self.services.items()])

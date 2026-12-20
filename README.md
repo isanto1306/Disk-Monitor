@@ -4,6 +4,14 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
+## Beta 18 — Process and storage diagnostics
+
+- Current FFmpeg, Plex Scanner and Plex Transcoder processes show service, PID, CPU (100% per core), resident memory and runtime. CPU needs two consecutive samples of the same process. Process peaks appear in new I/O episodes. Plex output flags can suggest analysis or segmented output. They cannot confirm playback. No command lines are retained.
+- Expanded bounded process and mergerfs samples prioritize media and waiting processes. Missing process counters are flagged. Short-lived tasks can still be missed. Process I/O totals cover sampled top processes across all drives.
+- Standby diagnostics correlate regular bursts with process observations within two seconds. This live window covers up to 128 bursts after gaps of at least 15 seconds and resets on restart. Correlation does not prove a wake-up.
+- ZimaOS Photos writes are grouped per drive with largest sample, warning overlap and common interval between write samples. Do not sum RAID and member disks.
+- The pseudonymized report includes these diagnostics without raw PIDs. Optional app labels use a fixed list including JDownloader, Scrypted and Update Monitor. Review before sharing. Existing initial SMART setup and disk polling are unchanged.
+
 ## Beta 17 — Standby consistency and report options
 
 Statistics cover all retained records in the selected period. Details show the latest 100, with up to 20 in the shared report. Since beta 16, recorded standby observations can be reassessed against the preceding I/O gap. Repeats within 60 seconds on the same drive take precedence over gaps below 60 seconds. Both are uncertain and excluded from the transition count. The threshold is a diagnostic heuristic. No physical spin-up is inferred. Older entries stay separate. Cadence uses recent samples.
@@ -97,7 +105,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.17`
+- Frontend: `0.32.108-beta.18`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

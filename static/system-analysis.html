@@ -483,6 +483,30 @@ function mediaApp(key,activity){
  if(/^immich(?:[-_]immich)?[-_](?:server|machine[-_]learning|microservices)(?:[-_]\d+)?$/.test(name))return "Immich";
  return "";
 }
+function knownApp(key,a){
+ const known=mediaApp(key,a);
+ if(known)return known;
+ const name=String(a?.names?.[key]||a?.apps?.[key]||"").toLowerCase();
+ const apps={"jdownloader2":"JDownloader 2","jdownloader":"JDownloader","scrypted":"Scrypted","uptime-kuma":"Uptime Kuma","music-assistant-server":"Music Assistant","update-monitor":"Update Monitor","disk-monitor":"Disk Monitor","jellyfin":"Jellyfin","emby":"Emby","tautulli":"Tautulli","tdarr":"Tdarr","navidrome":"Navidrome","immich-postgres":"Immich PostgreSQL","immich-redis":"Immich Redis","rss":"RSS","firefox":"Firefox","qbittorrent":"qBittorrent","sonarr":"Sonarr","radarr":"Radarr","lidarr":"Lidarr","komga":"Komga","redis":"Redis","postgres":"PostgreSQL"};
+ return Object.hasOwn(apps,name)?apps[name]:"";
+}
+function workerRole(mode){
+ const t=reportText;
+ if(mode==="analysis")return t("Analyse möglich","Possible analysis","Analyse possible","Possível análise","Posible análisis");
+ if(mode==="stream")return t("Stream möglich","Possible stream","Flux possible","Possível transmissão","Posible transmisión");
+ if(mode==="scanner")return "Scanner";
+ return t("Unklar","Unknown","Inconnu","Incerto","Incierto");
+}
+function photoHeads(drive,write,samples){
+ const t=reportText;
+ return [drive,write,samples,"Max",t("Zeitpunkt Max","Peak time","Heure du pic","Hora do pico","Hora del pico"),"I/O ≥ 20 % · "+samples,t("Abstand ≈ min","Gap ≈ min","Écart ≈ min","Intervalo ≈ min","Intervalo ≈ min")];
+}
+function patternLabel(){
+ return reportText("Prozesse bei wiederkehrenden Zugriffen · Hinweise aus den letzten 128 Zugriffen nach Pausen ab 15 s","Processes near recurring I/O · clues from the last 128 bursts after gaps of 15 s or more","Processus lors des accès récurrents · 128 dernières reprises après au moins 15 s","Processos em acessos recorrentes · últimos 128 após pausas de 15 s ou mais","Procesos en accesos recurrentes · últimos 128 tras pausas de 15 s o más");
+}
+function cpuNote(){
+ return reportText("CPU je Kern (100 % = ein Kern). Ausgabeformat als Hinweis, keine bestätigte Wiedergabe.","CPU per core (100% = one core). Output format is a clue, playback unconfirmed.","CPU par cœur (100 % = un cœur). Format indicatif, lecture non confirmée.","CPU por núcleo (100 % = um núcleo). Formato indicativo, reprodução não confirmada.","CPU por núcleo (100 % = un núcleo). Formato orientativo, reproducción sin confirmar.");
+}
 function mediaHints(e,a,showApps,service,t){
  const hints=new Set();
  if(e.scans>0)hints.add("Plex Media Scanner × "+Number(e.scans));
@@ -507,7 +531,7 @@ function exportChoices(){
   const line=el("label"),input=el("input");input.type="checkbox";input.checked=false;
   line.style.display="block";line.style.margin="12px 0";line.append(input," "+label);box.append(line);return input;
  }
- const apps=option(t("Plex und Immich bei erkannten Containern nennen","Name recognized Plex and Immich containers","Nommer les conteneurs Plex et Immich reconnus","Identificar contentores Plex e Immich reconhecidos","Identificar contenedores Plex e Immich reconocidos"));
+ const apps=option(t("Erkannte App-Namen ergänzen (z. B. Plex, Immich, JDownloader)","Include recognized apps (e.g. Plex, Immich, JDownloader)","Inclure les applications reconnues (Plex, Immich, JDownloader…)","Incluir aplicações reconhecidas (Plex, Immich, JDownloader…)","Incluir aplicaciones reconocidas (Plex, Immich, JDownloader…)"));
  const clock=option(t("Lokale Uhrzeiten ergänzen (HH:mm)","Include local times (HH:mm)","Ajouter les heures locales (HH:mm)","Incluir horas locais (HH:mm)","Incluir horas locales (HH:mm)"));
  box.append(el("p","sa-note",t("Diese Angaben können Nutzungsgewohnheiten verraten. Vor dem Teilen prüfen.","These details may reveal habits. Review before sharing.","Ces détails peuvent révéler vos habitudes. Vérifiez avant de partager.","Estes dados podem revelar hábitos. Verifique antes de partilhar.","Estos datos pueden revelar hábitos. Revise antes de compartir.")));
  const save=el("button","",$("saReport").textContent);save.type="button";
@@ -535,7 +559,7 @@ function buildPrivateReport(d,period,reportID="",privateRows=null,options={}){
  const when=v=>finite(v)&&finite(base)?(options.clock?new Date(v*1000).toTimeString().slice(0,5)+" · ":"")+"+"+num((v-base)/60,0):"—";
  const a=d.activity||{}, diag=d.diagnosis||{}, net=d.network||{}, s=d.summary||{};
  const service=v=>{
-   const label=serviceAlias(v),app=options.apps&&mediaApp(v,a);
+   const label=serviceAlias(v),app=options.apps&&knownApp(v,a);
    return app?label+" ("+app+")":label;
  };
  const lines=[],add=(...args)=>lines.push(...args),section=title=>add("","## "+title,"");
@@ -564,6 +588,11 @@ function buildPrivateReport(d,period,reportID="",privateRows=null,options={}){
   section(t("Standby und Zugriffsmuster","Standby and access patterns","Veille et accès","Espera e acessos","Reposo y accesos"));
   add(t("Gesamter Zeitraum. Kurze I/O-Pausen und Wiederholungen unter 60 s separat. Kein Nachweis eines Motorstarts.","Full period. I/O gaps and repeats below 60 s counted separately. No proof of spin-up.","Période entière. Pauses E/S et répétitions sous 60 s séparées. Démarrage non confirmé.","Período completo. Pausas e repetições abaixo de 60 s separadas. Arranque não confirmado.","Periodo completo. Pausas y repeticiones inferiores a 60 s separadas. Arranque sin confirmar."));
   grid([device,"Σ","Active → Standby","Standby","I/O <60s","↻ <60s","≈ Standby","Idle","< beta16","I/O ≈ s"],d.wakeAudit.summary.map(x=>[drive(x.device),num(x.events),num(x.transitions),num(x.reported),num(x.conflict),num(x.repeated),num(x.estimated),num(x.quiet),num(x.legacy),x.period?num(x.period):"—"]));
+ }
+ const patterns=(d.wakeAudit?.summary||[]).filter(x=>x.matched);
+ if(patterns.length){
+   section(patternLabel());
+   grid([device,"≈ s","n",t("Prozess","Process","Processus","Processo","Proceso")],patterns.map(x=>[drive(x.device),num(x.period),num(x.matched),(x.related||[]).map(([c,n])=>process(c)+" × "+num(n)).join(", ")||"—"]));
  }
  if(d.wakeAudit?.first?.length){
   section(t("Erste Zugriffe nach Standby oder Ruhe · mögliche Auslöser","First access after standby or inactivity · possible triggers","Premiers accès après veille ou inactivité · causes possibles","Primeiros acessos após espera ou inatividade · causas possíveis","Primeros accesos tras reposo o inactividad · causas posibles"));
@@ -634,6 +663,9 @@ function buildPrivateReport(d,period,reportID="",privateRows=null,options={}){
   const emit=(key,values)=>{if(values.length)add("- "+key+" · "+values.join(", "))};
   emit(device+" ≥ 90 % · "+samples,(e.busy||[]).map(([v,n])=>drive(v)+" × "+num(n)));
   emit("I/O",(e.io||[]).map(([v,k,o,b])=>drive(v)+" / "+service(k)+" "+(o==="r"?read:write)+" "+size(b)));
+  emit("FFmpeg / Plex · "+samples,(e.modes||[]).map(([k,c,m,n,cpu,rss])=>service(k)+" / "+process(c)+" · "+workerRole(m)+" × "+num(n)+" · Max CPU "+num(cpu)+" % · Max RSS "+num(rss)+" MiB"));
+  emit("Σ R+W · Top",(e.process_io||[]).map(([k,c,v])=>service(k)+" / "+process(c)+" · "+size(v)));
+  if(e.missing)add("- /proc/io — · "+samples+" "+num(e.missing));
   emit("D · "+samples,(e.blocked||[]).map(([k,c,v])=>service(k)+" / "+process(c)+" × "+num(v)));
   emit("mergerFS · "+samples,(e.clients||[]).map(([k,c,v])=>service(k)+" / "+process(c)+" × "+num(v)));
   emit("TCP TX",(e.peers||[]).map(([ip,v])=>peer(ip)+" "+size(v)));
@@ -643,6 +675,16 @@ function buildPrivateReport(d,period,reportID="",privateRows=null,options={}){
  const io=Object.entries(a.devices||{}).flatMap(([v,g])=>Object.entries(g).map(([k,[x,y]])=>[v,k,x,y])).sort((x,y)=>y[2]+y[3]-x[2]-x[3]);
  section("I/O · Top 25 / "+num(io.length));
  grid([device,svc,read,write],io.slice(0,25).map(([v,k,x,y])=>[drive(v),service(k),size(x),size(y)]));
+ if(diag.photos?.length){
+  section("ZimaOS Photos · "+write);
+  grid(photoHeads(device,write,samples),diag.photos.map(([d,y,n,peak,ts,w,gap])=>[drive(d),size(y),num(n),size(peak),when(ts),num(w),num(gap)]));
+ }
+ const workers=d.latest?.activity?.diagnosis?.workers||[];
+ if(workers.length){
+   section("FFmpeg / Plex · "+t("Aktuell","Current","Actuel","Atual","Actual"));
+   add(cpuNote());
+   grid([svc,"FFmpeg / Plex","CPU %","RSS MiB","min","≈"],workers.map(([k,c,id,cpu,rss,age,mode])=>[service(k),process(c),num(cpu),num(rss),finite(age)?num(age/60,1):"—",workerRole(mode)]));
+ }
  section(t("Medienprozesse","Media processes","Processus multimédias","Processos multimédia","Procesos multimedia")+" · Top 15");
  grid([svc,t("Prozess","Process","Processus","Processo","Proceso"),"Max","Max D",read,write,samples],[...(diag.tools||[])].sort((a,b)=>b[2]-a[2]).slice(0,15).map(([k,c,m,b,x,y,n,v])=>[service(k),process(c),num(m),num(b),v?size(x):"—",v?size(y):"—",num(n)]));
  section(t("Netzwerk","Network","Réseau","Rede","Red"));
@@ -927,6 +969,11 @@ function renderWakeAudit(root,log){
     log.summary.map(x=>[x.device,x.events,x.transitions,x.reported??0,x.conflict??0,x.repeated??0,x.estimated,x.quiet,x.legacy,
       x.period?"≈ "+x.period+" s":"—",x.top.map(([name,n])=>name+" × "+n).join(" · ")||"—"]));
  }
+ const patterns=(log.summary||[]).filter(x=>x.matched);
+ if(patterns.length){
+   box.append(el("p","sa-note",patternLabel()));
+   table(box,[t("Laufwerk","Drive","Disque","Disco","Disco"),"≈ s","n",t("Prozess","Process","Processus","Processo","Proceso")],patterns.map(x=>[x.device,x.period,x.matched,(x.related||[]).map(([c,n])=>c+" × "+n).join(" · ")||"—"]));
+ }
  if(!first.length)box.append(el("p","sa-note",t("Noch kein erster Zugriff erfasst.","No first access recorded.","Aucun premier accès enregistré.","Nenhum primeiro acesso registado.","Sin primeros accesos registrados.")));
  else{
   const area=el("div"),filter=el("select"),label=el("label","sa-note",t("Laufwerk","Drive","Disque","Disco","Disco")+" ");
@@ -1060,6 +1107,12 @@ function renderActivity(root,a,last,diag,labels={}){
     detail.replaceChildren();
     note(detail,time(e.start)+" – "+time(e.end)+" · ≈ "+fmt(e.seconds/60,1)+" min · "+e.samples+" "+obs+(e.ongoing?t(" · zuletzt aktiv"," · active at last sample"," · actif au dernier relevé"," · ativo na última medição"," · activo en la última medición"):""));
     note(detail,"Max PSI full "+fmt(e.psi,2)+" % · Max iowait "+fmt(e.wait,2)+" % · Plex Media Scanner "+e.scans+" / "+e.samples);
+    if(e.modes?.length){
+     note(detail,cpuNote());
+     table(detail,[heads[1],proc,"≈",obs,"Max CPU %","Max RSS MiB"],e.modes.map(([k,c,m,n,cpu,rss])=>[name(k),c,workerRole(m),n,fmt(cpu,2),fmt(rss,1)]));
+    }
+    if(e.process_io?.length)table(detail,[heads[1],proc,"Σ R+W · Top"],e.process_io.map(([k,c,v])=>[name(k),c,bytes(v)]));
+    if(e.missing)note(detail,t("Messungen mit fehlenden Prozesszählern","Samples with missing process counters","Mesures avec compteurs manquants","Medições com contadores em falta","Mediciones con contadores ausentes")+" · "+e.missing+" / "+e.samples);
     const clues=mediaHints(e,a,true,clean,t);
     if(clues.length)note(detail,t("Medienaktivität · ein automatischer Scan ist nicht belegt","Media activity · automatic scan unconfirmed","Activité multimédia · analyse automatique non confirmée","Atividade multimédia · análise automática não confirmada","Actividad multimedia · análisis automático sin confirmar")+" · "+clues.join(" • "));
     const reason=e.candidates[0];
@@ -1085,6 +1138,11 @@ function renderActivity(root,a,last,diag,labels={}){
    block.append(pick,detail);pickType(diagType);
    note(block,t("Minutenstichproben. Wartezustand und offene mergerFS-Dateien belegen keine Ursache. Zeiten sind Näherungen.","Minute samples. Waiting and open mergerFS files do not establish cause. Times are approximate.","Relevés par minute. Attente et fichiers mergerFS ouverts ne prouvent pas la cause. Horaires approximatifs.","Amostras por minuto. Espera e ficheiros mergerFS abertos não provam a causa. Horas aproximadas.","Muestras por minuto. La espera y los archivos mergerFS abiertos no prueban la causa. Horas aproximadas.")+" · "+entries.length+" / "+diag.count);
   }else note(block,t("Noch keine auffällige Aktivität.","No activity detected yet.","Aucune activité détectée.","Sem atividade detetada.","Sin actividad detectada."));
+  if(diag.photos?.length){
+   block.append(el("h3","","ZimaOS Photos · "+heads[3]));
+   table(block,photoHeads(heads[0],heads[3],obs),diag.photos.map(([d,w,n,peak,ts,hits,gap])=>[d,bytes(w),n,bytes(peak),time(ts),hits,gap??"—"]));
+   note(block,t("Abstände zwischen Messungen mit Schreibaktivität. RAID und Mitgliedslaufwerke getrennt betrachten.","Gaps between samples with writes. Treat RAID and members separately.","Intervalles entre mesures avec écritures. Séparer RAID et disques membres.","Intervalos entre amostras com escritas. Separar RAID e discos membros.","Intervalos entre muestras con escrituras. Separar RAID y discos miembros."));
+  }
   if(diag.services.length)table(block,[heads[1],heads[0],heads[2],heads[3],"I/O ≥ 20 % · "+obs],diag.services.map(([k,d,x,y,n])=>[k,d,bytes(x),bytes(y),n]));
   if(diag.tools.length){
    note(block,t("Prozesse im gewählten Gesamtzeitraum. Prozess- und Laufwerkswerte nicht addieren.","Processes over the full period. Do not add process and drive totals.","Processus sur la période. Ne pas additionner processus et disques.","Processos no período. Não somar processos e discos.","Procesos del periodo. No sumar procesos y discos."));
@@ -1226,6 +1284,12 @@ function renderLowerPanels(root,r,hw,mods){
  svc.append(el("p","sa-note",tr("Fehlende Werte: Host-cgroup nicht verfügbar. RAM enthält ggf. Dateicache.","Missing values: host cgroup unavailable. RAM can include file cache.")));
  const ff=panel(root,tr("FFmpeg-Zuordnung (aktuell)","FFmpeg ownership (current)"));
  table(ff,[tr("Gruppe","Group"),tr("Prozesse","Processes")],Object.entries(r.ffmpeg_groups||{}).map(([k,v])=>[k,String(v)]));
+ const workers=r.activity?.diagnosis?.workers||[];
+ if(workers.length){
+   const t=reportText;
+   ff.append(el("p","sa-note",cpuNote()));
+   table(ff,[t("Dienst","Service","Service","Serviço","Servicio"),t("Prozess","Process","Processus","Processo","Proceso"),"PID","CPU %","RSS MiB",t("Laufzeit (min)","Runtime (min)","Durée (min)","Duração (min)","Duración (min)"),"≈"],workers.map(([k,c,id,cpu,rss,age,m])=>[data.activity?.names?.[k]||data.activity?.apps?.[k]||k,c,id,fmt(cpu,2),fmt(rss,1),Number.isFinite(age)?fmt(age/60,1):"—",workerRole(m)]));
+ }
  const disks=panel(root,tr("Datenträger-I/O (aktuell)","Disk I/O (current)"));
  table(disks,[tr("Laufwerk","Disk"),tr("Lesen MiB/s","Read MiB/s"),tr("Schreiben MiB/s","Write MiB/s"),tr("Aktiv %","Busy %"),tr("Wartezeit ms","Await ms"),tr("Warteschlange","Queue")],Object.entries(r.disks||{}).map(([k,v])=>[k,fmt(v.read_mib_s),fmt(v.write_mib_s),fmt(v.busy_pct),fmt(v.await_ms),fmt(v.queue)]));
  disks.append(el("p","sa-note",tr("Kernel-Zähler, keine SMART-Abfragen. RAID und Mitgliedslaufwerke nicht addieren.","Kernel counters, no SMART requests. Do not add RAID and member drives.")));

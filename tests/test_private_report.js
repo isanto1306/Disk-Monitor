@@ -17,6 +17,15 @@ function verify(s){
 (async()=>{
  for(language of ["de","en","fr","es","pt"])verify(api.buildPrivateReport(fixture,secret));
  const opts=(apps,clock)=>api.buildPrivateReport(fixture,"24h","",null,{apps,clock});
+ fixture.latest.activity={diagnosis:{workers:[[docker,"ffmpeg",secret,23.5,124,3600,"unknown"]]}};
+ fixture.diagnosis.photos=[[secret,6000,5,1200,episode.start,1,1]];
+ Object.assign(fixture.wakeAudit.summary[0],{matched:5,period:60,related:[[secret,2]]});
+ Object.assign(episode,{modes:[[docker,"Plex Transcoder","stream",2,123.4,234]],process_io:[[docker,secret,1234]],missing:1});
+ fixture.activity.names[docker]="jdownloader2";
+ assert(!opts(false,false).includes("JDownloader"));
+ assert(opts(true,false).includes("Container-1 (JDownloader 2)"));
+ assert(opts(false,false).includes("123.4 %"));
+ verify(opts(true,true));
  fixture.activity.names[docker]="immich-server";
  const stamp=new Date(episode.start*1000).toTimeString().slice(0,5)+" · +0";
  for(language of ["de","en","fr","es","pt"]){

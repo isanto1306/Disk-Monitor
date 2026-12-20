@@ -31,7 +31,9 @@ for(const language of ["de","en","pt","fr","es"]){
 
 data.wakeAudit={count:0,wakes:0,events:[],first:[]};
 data.network={links:{eth0:[1000,1,1,1,1,1]},hours:[],peers:[],names:{},labels:{},dock:{foo:[12,23]},ok:true};
-data.diagnosis={episodes:[],tools:[],services:[],media:[],clients:[]};
+data.latest.activity={diagnosis:{workers:[["worker.service","ffmpeg","524",3.1,50,300,"unknown"]]}};
+data.wakeAudit.summary=[{device:"sdi",events:0,top:[],matched:5,period:60,related:[["reader",4]]}];
+data.diagnosis={episodes:[{kind:"io",start:3600,end:3660,seconds:60,samples:1,scans:0,psi:30,wait:2,peers:[],candidates:[],clients:[],blocked:[],io:[],modes:[["plex","Plex Transcoder","stream",1,15,300]],missing:1,process_io:[["plex","Plex Transcoder",100]]}],photos:[["md0",512,5,200,3600,1,1]],tools:[],services:[],media:[],clients:[]};
 data.activity={devices:{md0:{plex:[3,4]}},events:[],threshold:20,count:0};
 nodes.saScroll=new Element();nodes.saScroll.scrollTop=720;dialog.open=true;render();
 let tiles=()=>nodes.saContent.children.find(n=>n.className==="sa-grid sa-launchers").children;
@@ -39,6 +41,7 @@ assert.equal(tiles().length,7);
 if(language==='de')console.log(tiles().map(t=>t.children[1].textContent));
 const items=nodes.saContent.children;
 const lower=items.slice(items.findIndex(n=>n.children===tiles())+1);
+assert(JSON.stringify(lower).includes("worker.service"));
 assert.deepEqual(lower.map(n=>n.children[0].textContent),[
  tr("Systemdienste","System services"),tr("FFmpeg-Zuordnung (aktuell)","FFmpeg ownership (current)"),
  tr("Datenträger-I/O (aktuell)","Disk I/O (current)"),tr("Hardware-Sensoren (Momentaufnahme)","Hardware sensors (snapshot)"),
@@ -47,6 +50,8 @@ assert(fs.readFileSync(require("path").join(__dirname,"../static/system-analysis
 for(let i=0;i<7;i++){
  const tile=tiles()[i];tile.onclick();assert(detailBox.open);
  assert.equal(activeTitle,tile.children[1].textContent);
+ if(i===0)assert(JSON.stringify(detailBox.lastElementChild).includes("reader × 4"));
+ if(i===5)assert(JSON.stringify(detailBox.lastElementChild).includes("ZimaOS Photos") && JSON.stringify(detailBox.lastElementChild).includes(workerRole("stream")));
  detailBox.lastElementChild.scrollTop=55;
  render();assert(detailBox.open);assert.equal(detailBox.lastElementChild.scrollTop,55);
  assert.equal(nodes.saScroll.scrollTop,720);

@@ -93,6 +93,7 @@ def summary(first,cutoff,details=None):
     """Stream chronological rows, retaining only bounded detail and cadence samples."""
     with _lock:
         recent={d:[t for t in s["bursts"] if t>=cutoff] for d,s in _states.items()}
+        hints={d:dict(s.get("burst_hints",{})) for d,s in _states.items()}
     totals,counts,times,last_report={},{},{},{}
     for e in first:
         d=e["device"]
@@ -132,36 +133,49 @@ def summary(first,cutoff,details=None):
         counts[d].update(sorted(labels))
     result=[]
     for d in sorted(set(recent)|set(totals)):
-        period=cadence(recent.get(d,[])) or cadence(list(times.get(d,())))
+        live=recent.get(d,[])
+        live_period=cadence(live)
+        period=live_period or cadence(list(times.get(d,())))
+        related=Counter()
+        matched=0
+        if live_period:
+            for a,b in zip(live,live[1:]):
+                if abs(b-a-period)<=max(2,period*.05):
+                    matched+=1
+                    related.update(hints[d].get(b,()))
         if d not in totals and not period:
             continue
         row=totals.get(d,dict(device=d,events=0,transitions=0,estimated=0,quiet=0,
                               legacy=0,reported=0,conflict=0,repeated=0))
-        result.append(dict(row,period=period,top=counts.get(d,Counter()).most_common(3)))
+        result.append(dict(row,period=period,matched=matched,related=related.most_common(3),top=counts.get(d,Counter()).most_common(3)))
     return result
 
 
-def observe(device, stats, now):
+def observe(device, stats, now, hint_provider=None):
     with _lock:
         previous = _states.get(device)
         if not stats or not stats.get("seq"):
             _states.pop(device,None)
             return
         values = tuple(stats[k] for k in ("reads","writes","sectors_read","sectors_written"))
-        item = dict(seq=stats["seq"],values=values,stamp=now,last=now,status=None,reported=None,bursts=deque(maxlen=128),transition=False)
+        item = dict(seq=stats["seq"],values=values,stamp=now,last=now,status=None,reported=None,bursts=deque(maxlen=128),burst_hints={},transition=False)
         _states[device] = item
         if not previous or previous["seq"]!=item["seq"] or not 0<now-previous["stamp"]<=5:
             return
         change = [a-b for a,b in zip(values,previous["values"])]
         if min(change)<0:
             return
-        item.update(reported=previous["reported"],bursts=previous["bursts"],transition=previous["transition"])
+        item.update(reported=previous["reported"],bursts=previous["bursts"],burst_hints=previous["burst_hints"],transition=previous["transition"])
         if not any(change):
             item.update(last=previous["last"],status=previous["status"])
             return
         idle=now-previous["last"]
         if idle>=15:
+            if len(item["bursts"])==item["bursts"].maxlen:
+                item["burst_hints"].pop(item["bursts"][0],None)
             item["bursts"].append(stats["timestamp"])
+            if hint_provider:
+                item["burst_hints"][stats["timestamp"]]=hint_provider()
         if not previous["status"] and idle<QUIET:
             return
         return dict(v=17,transition=previous["status"]=="STANDBY" and previous["transition"],ts=stats["timestamp"],device=device,idle=int(idle),
@@ -253,6 +267,18 @@ def persist(event):
         db.close()
 
 
+def burst_sources(device,stamp,physical,display):
+    # Use only already observed open files and logical/physical I/O.
+    names=set()
+    for cache in (physical,display):
+        for row in list(cache.get(device,{}).values()):
+            if abs(row["last_seen_epoch"]-stamp)<=2 and row.get("process"):
+                names.add(row["process"][:64])
+                if len(names)>=5:
+                    break
+    return tuple(sorted(names))
+
+
 def monitor(devices,stats,proc,sys,physical,display,traffic=None):
     try:
         now=time.monotonic()
@@ -263,7 +289,7 @@ def monitor(devices,stats,proc,sys,physical,display,traffic=None):
             sample=stats.get(d)
             if sample and not 0<=time.time()-sample["timestamp"]<=4:
                 sample=None
-            event=observe(d,sample,now)
+            event=observe(d,sample,now,lambda:burst_sources(d,sample["timestamp"],physical,display))
             if not event:
                 continue
             if io.read(sys/"block"/d/"queue/rotational")=="0" and not event["status"].startswith("STANDBY"):

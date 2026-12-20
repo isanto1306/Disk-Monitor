@@ -163,6 +163,8 @@ def tasks(proc, previous, paths, representatives=None, capture=None):
                         candidates[group] = rank
                         leaders[group] = comm
         key = (pid.name,fields[19],path)
+        if capture and hasattr(capture,"worker"):
+            capture.worker(pid,key,comm,label(path),fields)
         if fields[0]=="D":
             stalled.append([comm,pid.name,label(path)])
         io = read(pid/"io")
@@ -172,6 +174,8 @@ def tasks(proc, previous, paths, representatives=None, capture=None):
             continue
         vals = dict(re.findall(r"^(read_bytes|write_bytes):\s*(\d+)$",io,re.M))
         if len(vals)!=2:
+            if capture:
+                capture.observe(pid,key,comm,label(path),fields[0],io,None)
             continue
         counters[key] = (int(vals["read_bytes"]),int(vals["write_bytes"]))
         diff = delta(counters[key], previous.get(key))
@@ -180,7 +184,7 @@ def tasks(proc, previous, paths, representatives=None, capture=None):
         if diff and any(diff):
             active.append([comm,pid.name,label(path),*diff])
     active.sort(key=lambda t:t[3]+t[4],reverse=True)
-    return counters,leaders,active[:8],stalled[:8],len(stalled)
+    return counters,leaders,active[:16],stalled[:24],len(stalled)
 
 
 baselines = ()
@@ -197,6 +201,7 @@ def collect(proc, sys, current, previous, row):
     prev = (previous or {}) if row["dt"] else {}
     representatives = {}
     capture = io_diagnosis.Capture(current,prev)
+    capture.configure(proc,row["dt"])
     pids, hints, top, blocked, count = tasks(proc,prev.get("io_pids",{}),paths,representatives,capture)
     current["io_pids"] = pids
     devices = {}
@@ -233,6 +238,8 @@ def collect(proc, sys, current, previous, row):
     if event:
         data.update(top=top,waiting=blocked)
     data["diagnosis"] = capture.finish(changes)
+    if event and count>len(blocked):
+        data["diagnosis"]["limited"]=True
     used = {x[1] for x in changes}
     used.update(x[0] for x in data["diagnosis"]["groups"]+data["diagnosis"]["clients"])
     if event:
