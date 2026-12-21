@@ -35,7 +35,14 @@ data.latest.activity={diagnosis:{workers:[["worker.service","ffmpeg","524",3.1,5
 data.wakeAudit.summary=[{device:"sdi",events:0,top:[],matched:5,period:60,related:[["reader",4]]}];
 data.diagnosis={episodes:[{kind:"io",start:3600,end:3660,seconds:60,samples:1,scans:0,psi:30,wait:2,peers:[],candidates:[],clients:[],blocked:[],io:[],modes:[["plex","Plex Transcoder","stream",1,15,300]],missing:1,process_io:[["plex","Plex Transcoder",100]]}],photos:[["md0",512,5,200,3600,1,1]],tools:[],services:[],media:[],clients:[]};
 data.activity={devices:{md0:{plex:[3,4]}},events:[],threshold:20,count:0};
+data.latest.ts=Date.now()/1000;
+data.latest.activity.diagnosis.stalls=[["worker.service","ffmpeg","524",99.9,1800,"123"]];
+data.diagnosis.stalls=[["worker.service","ffmpeg","524",data.latest.ts,1800,99.9]];
 nodes.saScroll=new Element();nodes.saScroll.scrollTop=720;dialog.open=true;render();
+assert(JSON.stringify(nodes.saContent.children[0]).includes(stallTitle()));
+assert(JSON.stringify(nodes.saContent.children[0]).includes("PID 524"));
+data.latest.activity.diagnosis.stalls=[];render();
+assert(!JSON.stringify(nodes.saContent.children[0]).includes("PID 524"));
 let tiles=()=>nodes.saContent.children.find(n=>n.className==="sa-grid sa-launchers").children;
 assert.equal(tiles().length,7);
 if(language==='de')console.log(tiles().map(t=>t.children[1].textContent));

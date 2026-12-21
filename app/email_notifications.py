@@ -70,6 +70,7 @@ def _default_config():
         "notify_raid": True,
         "notify_temperature": True,
         "notify_recovery": True,
+        "notify_ffmpeg_stall": False,
     }
 
 
@@ -142,6 +143,7 @@ class EmailSettingsPayload(BaseModel):
     notify_raid: bool = True
     notify_temperature: bool = True
     notify_recovery: bool = True
+    notify_ffmpeg_stall: bool = False
 
 
 class UiLanguagePayload(BaseModel):
@@ -214,6 +216,7 @@ def _clean_config(raw: dict, preserve_password: str = ""):
     ):
         cfg[key] = bool(raw.get(key, True))
 
+    cfg["notify_ffmpeg_stall"]=bool(raw.get("notify_ffmpeg_stall",False))
     if cfg["enabled"]:
         _validate_sendable(cfg)
 
@@ -682,7 +685,7 @@ def _maybe_send_report(cfg, disks):
         return False
 
 
-def _format_notification(cfg, title, issue, disk=None, recovery=False):
+def _format_notification(cfg, title, issue, disk=None, recovery=False, drive_hint=True):
     lang = _resolve_language(cfg)
     prefix = _tr(lang, "recovery_prefix" if recovery else "alert_prefix")
     subject = f"{prefix}: {title}"
@@ -694,13 +697,13 @@ def _format_notification(cfg, title, issue, disk=None, recovery=False):
             lines.append(f"{_tr(lang, 'model')}: {disk.get('model')}")
     lines.append(f"{_tr(lang, 'issue')}: {issue}")
     lines.append(f"{_tr(lang, 'time')}: {now}")
-    if not recovery:
+    if not recovery and drive_hint:
         lines.extend(["", _tr(lang, "check")])
     return subject, "\n".join(lines)
 
 
-def _send_event(cfg, title, issue, disk=None, recovery=False):
-    subject, body = _format_notification(cfg, title, issue, disk, recovery)
+def _send_event(cfg, title, issue, disk=None, recovery=False, drive_hint=True):
+    subject, body = _format_notification(cfg, title, issue, disk, recovery, drive_hint)
     try:
         _smtp_send(cfg, subject, body)
         _record_send_success()
@@ -937,12 +940,51 @@ def _monitor_once(disks):
         _write_json(STATE_FILE, dict(STATE))
 
 
+_stall_sent=set()
+_stall_retry=0.0
+
+
+def _check_stalls(cfg,snapshot):
+    global _stall_retry
+    if not snapshot or time.monotonic()-snapshot[0]>90:
+        return
+    rows=snapshot[1]
+    _stall_sent.intersection_update((r[0],r[2],r[5]) for r in rows)
+    if not cfg.get("enabled") or not cfg.get("notify_ffmpeg_stall") or time.monotonic()<_stall_retry:
+        return
+    pending=[r for r in rows if (r[0],r[2],r[5]) not in _stall_sent]
+    if not pending:
+        return
+    title,description={
+        "de":("Möglicher FFmpeg-Stillstand","Hohe CPU-Last ohne erkennbaren Dateifortschritt. Bitte Auftrag prüfen."),
+        "en":("Possible FFmpeg stall","High CPU with no observed file progress. Check the job."),
+        "fr":("Blocage possible de FFmpeg","CPU élevé sans progression observée. Vérifiez la tâche."),
+        "pt":("Possível bloqueio do FFmpeg","CPU elevada sem progresso observado. Verifique a tarefa."),
+        "es":("Posible bloqueo de FFmpeg","CPU alta sin progreso observado. Revise la tarea.")
+    }[_resolve_language(cfg)]
+    lines=[description]
+    for k,kind,pid,cpu,duration,start,label in pending:
+        lines.append(f"{label} · {kind} · PID {pid} · {duration//60} min · CPU {cpu:.1f} %")
+    if _send_event(cfg,title,"\n".join(lines),drive_hint=False):
+        _stall_sent.update((r[0],r[2],r[5]) for r in pending)
+        _stall_retry=0
+    else:
+        _stall_retry=time.monotonic()+900
+
+
 async def _monitor_loop():
     await asyncio.sleep(STARTUP_GRACE_SECONDS)
     while True:
         try:
             with CONFIG_LOCK:
-                enabled = bool(CONFIG.get("enabled"))
+                cfg=dict(CONFIG)
+                enabled = bool(cfg.get("enabled"))
+            if enabled and cfg.get("notify_ffmpeg_stall"):
+                if __package__:
+                    from . import io_activity
+                else:
+                    import io_activity
+                await asyncio.to_thread(_check_stalls,cfg,io_activity.latest_stalls)
             if enabled and MAIN is not None:
                 disks = await asyncio.to_thread(MAIN.get_disks)
                 await asyncio.to_thread(_monitor_once, disks)

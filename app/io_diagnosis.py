@@ -65,6 +65,40 @@ def plex_mode(pid):
     return "analysis" if analysis else "stream"
 
 
+STALL_SECONDS=1800
+STALL_CPU=80
+
+
+def progress_signature(pid,key,raw):
+    """Compare procfs metadata only. Never resolve a target or store file names."""
+    if not raw:
+        return None
+    counters=dict(re.findall(r"^(rchar|read_bytes|write_bytes):\s*(\d+)$",raw,re.M))
+    if len(counters)!=3:
+        return None
+    try:
+        # Pipes used for progress output can increase wchar indefinitely.
+        # Require a nonzero file position so pipe-only jobs remain unclassified.
+        positions=[]
+        with os.scandir(pid/"fdinfo") as entries:
+            for entry in entries:
+                if not entry.name.isdecimal() or int(entry.name)<3:
+                    continue
+                if len(positions)>=64:
+                    return None
+                with open(entry.path,"rb") as f:
+                    attrs=dict(re.findall(rb"^(pos|mnt_id|ino):\s*(\d+)$",f.read(512),re.M))
+                if len(attrs)!=3:
+                    return None
+                positions.append((entry.name,attrs[b"mnt_id"],attrs[b"ino"],int(attrs[b"pos"])))
+        fields=(pid/"stat").read_text(errors="replace").rpartition(") ")[2].split()
+        if len(fields)<20 or fields[19]!=key[1] or not any(x[3] for x in positions):
+            return None
+        return sorted(counters.items()),sorted(positions)
+    except (OSError,ValueError):
+        return None
+
+
 class Capture:
     def __init__(self,current,prev):
         self.prev=prev.get("logical",{})
@@ -74,6 +108,10 @@ class Capture:
         self.prior=prev.get("worker_ticks",{})
         self.ticks=current["worker_ticks"]={}
         self.workers=[]
+        self.prior_progress=prev.get("ff_progress",{})
+        self.progress=current["ff_progress"]={}
+        self.watch={}
+        self.stalls=[]
         self.dt=0
         self.uptime=None
         self.missing=0
@@ -101,6 +139,8 @@ class Capture:
             old=self.prior.get(key)
             cpu=round(100*(ticks-old)/hz/self.dt,2) if old is not None and ticks>=old and self.dt>0 else None
             self.ticks[key]=ticks
+            if kind in ("ffmpeg","Plex Transcoder") and age is not None:
+                self.watch[key]=(cpu,age,kind)
             mode=plex_mode(pid) if kind=="Plex Transcoder" else "scanner" if kind=="Plex Media Scanner" else "unknown"
             self.workers.append([owner,kind,pid.name,cpu,round(rss,2),age,mode])
         except (ValueError,IndexError,OSError,OverflowError):
@@ -108,6 +148,18 @@ class Capture:
 
     def observe(self,pid,key,comm,owner,state,raw,delta):
         kind=tool(comm)
+        if key in self.watch:
+            cpu,age,worker=self.watch[key]
+            signature=progress_signature(pid,key,raw)
+            if signature is not None:
+                old=self.prior_progress.get(key)
+                duration=0
+                if (old and old[0]==signature and cpu is not None and cpu>=STALL_CPU
+                        and 0<self.dt<=90 and delta==(0,0)):
+                    duration=old[1]+self.dt
+                self.progress[key]=(signature,duration)
+                if duration>=STALL_SECONDS and age>=STALL_SECONDS:
+                    self.stalls.append([owner,worker,key[0],cpu,int(duration),key[1]])
         if raw is None:
             self.missing+=1
         if kind or owner in SERVICES:
@@ -130,7 +182,7 @@ class Capture:
             self.candidates.append((volume,pid,comm,owner,key[1],bool(kind or state=="D" or owner in SERVICES)))
 
     def finish(self,changes):
-        result={"groups":[[k,t,*v] for (k,t),v in self.groups.items()],"clients":[],"workers":self.workers,"missing":self.missing,"limited":self.truncated}
+        result={"groups":[[k,t,*v] for (k,t),v in self.groups.items()],"clients":[],"workers":self.workers,"stalls":self.stalls,"missing":self.missing,"limited":self.truncated}
         if not any(k=="mergerfs.service" and (r or w) for _,k,r,w in changes):
             return result
         budget=[3072]
@@ -219,6 +271,7 @@ class Summary:
         self.done=deque(maxlen=200)
         self.tools={}
         self.photos={}
+        self.stall_history={}
         self.services={}
         self.count=0
 
@@ -228,6 +281,11 @@ class Summary:
 
     def add(self,r):
         a=r.get("activity") or {}
+        for k,kind,pid,cpu,duration,start in a.get("diagnosis",{}).get("stalls",[]):
+            key=(k,kind,pid,start)
+            prev=self.stall_history.get(key)
+            if not prev or duration>=prev[1]:
+                self.stall_history[key]=[r["ts"],duration,cpu]
         if not a.get("ready"):
             for k in list(self.active):
                 self.close(k)
@@ -284,6 +342,7 @@ class Summary:
         for dev,v in self.photos.items():
             gap,hits=(v["gaps"].most_common(1) or [(None,0)])[0]
             photos.append([dev,v["total"],v["n"],v["peak"],v["ts"],v["warnings"],gap if hits>=3 and hits*2>=v["n"]-1 else None])
-        return dict(photos=photos,episodes=rows,count=self.count+len(running),
+        stalls=sorted(([*key[:3],*v] for key,v in self.stall_history.items()),key=lambda row:row[3],reverse=True)
+        return dict(stalls=stalls[:50],photos=photos,episodes=rows,count=self.count+len(running),
                     tools=[[k,t,*v] for (k,t),v in self.tools.items()],
                     services=[[k,dev,*v] for (k,dev),v in self.services.items()])

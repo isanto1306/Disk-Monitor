@@ -1,5 +1,6 @@
 """Minute deltas from host kernel counters. Never open files on monitored drives."""
 import re
+import time
 if __package__:
     from . import io_diagnosis
 else:
@@ -189,10 +190,11 @@ def tasks(proc, previous, paths, representatives=None, capture=None):
 
 baselines = ()
 last_labels = ({}, {})
+latest_stalls = None
 
 
 def collect(proc, sys, current, previous, row):
-    global baselines,last_labels
+    global baselines,last_labels,latest_stalls
     cg = sys/"fs/cgroup"
     paths = set()
     for pattern in ("system.slice/*.service","system.slice/docker-*.scope","docker/*"):
@@ -257,6 +259,9 @@ def collect(proc, sys, current, previous, row):
             apps[key] = hint
     current["appdata"] = apps
     last_labels = names,apps
+    latest_stalls = (time.monotonic(),tuple(
+        (k,kind,pid,cpu,duration,start,names.get(k) or apps.get(k) or k)
+        for k,kind,pid,cpu,duration,start in data["diagnosis"]["stalls"]))
     baselines = ((row["ts"],devices,counters),)+baselines[:1] if "ts" in row else ()
     data["apps"] = {k:apps[k] for k in used if k in apps}
     data["names"] = {k:names[k] for k in used if k in names}

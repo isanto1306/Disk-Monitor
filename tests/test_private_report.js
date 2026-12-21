@@ -18,6 +18,8 @@ function verify(s){
  for(language of ["de","en","fr","es","pt"])verify(api.buildPrivateReport(fixture,secret));
  const opts=(apps,clock)=>api.buildPrivateReport(fixture,"24h","",null,{apps,clock});
  fixture.latest.activity={diagnosis:{workers:[[docker,"ffmpeg",secret,23.5,124,3600,"unknown"]]}};
+ fixture.diagnosis.stalls=[[docker,"ffmpeg",secret,episode.start,1890,99.9]];
+ assert(opts(false,false).includes("31.5"));
  fixture.diagnosis.photos=[[secret,6000,5,1200,episode.start,1,1]];
  Object.assign(fixture.wakeAudit.summary[0],{matched:5,period:60,related:[[secret,2]]});
  Object.assign(episode,{modes:[[docker,"Plex Transcoder","stream",2,123.4,234]],process_io:[[docker,secret,1234]],missing:1});

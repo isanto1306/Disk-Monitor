@@ -35,6 +35,7 @@
             missingDrive: "Laufwerk nicht mehr erkannt",
             raid: "RAID Fehler",
             temperature: "Temperaturwarnung",
+            stall: "Möglicher FFmpeg-Stillstand (30 Min. ohne Fortschritt)",
             recovery: "Entwarnung senden",
             test: "Test E Mail senden",
             save: "Speichern",
@@ -81,6 +82,7 @@
             missingDrive: "Drive no longer detected",
             raid: "RAID errors",
             temperature: "Temperature warning",
+            stall: "Possible FFmpeg stall (30 min without progress)",
             recovery: "Send recovery message",
             test: "Send test email",
             save: "Save",
@@ -127,6 +129,7 @@
             missingDrive: "Disque non détecté",
             raid: "Erreurs RAID",
             temperature: "Alerte de température",
+            stall: "Blocage possible de FFmpeg (30 min sans progression)",
             recovery: "Envoyer le retour à la normale",
             test: "Envoyer un e mail de test",
             save: "Enregistrer",
@@ -173,6 +176,7 @@
             missingDrive: "Unidade deixou de ser detetada",
             raid: "Erros RAID",
             temperature: "Aviso de temperatura",
+            stall: "Possível bloqueio do FFmpeg (30 min sem progresso)",
             recovery: "Enviar mensagem de normalização",
             test: "Enviar e mail de teste",
             save: "Guardar",
@@ -219,6 +223,7 @@
             missingDrive: "Unidad ya no detectada",
             raid: "Errores RAID",
             temperature: "Aviso de temperatura",
+            stall: "Posible bloqueo de FFmpeg (30 min sin progreso)",
             recovery: "Enviar recuperación",
             test: "Enviar correo de prueba",
             save: "Guardar",
@@ -844,6 +849,7 @@
                             <label class="dm-email-check"><input id="dmNotifyMissingDrive" type="checkbox"><span id="dmNotifyMissingDriveLabel"></span></label>
                             <label class="dm-email-check"><input id="dmNotifyRaid" type="checkbox"><span id="dmNotifyRaidLabel"></span></label>
                             <label class="dm-email-check"><input id="dmNotifyTemperature" type="checkbox"><span id="dmNotifyTemperatureLabel"></span></label>
+                            <label class="dm-email-check"><input id="dmNotifyStall" type="checkbox"><span id="dmNotifyStallLabel"></span></label>
                             <label class="dm-email-check"><input id="dmNotifyRecovery" type="checkbox"><span id="dmNotifyRecoveryLabel"></span></label>
                         </div>
                     </div>
@@ -891,7 +897,7 @@
             dmRecipientLabel: "recipient", dmEmailLanguageLabel: "emailLanguage", dmReportLabel: "report", dmTemperatureLimitLabel: "temperatureLimit",
             dmEmailEventsTitle: "events", dmNotifySmartHealthLabel: "smartHealth", dmNotifySmartAttributesLabel: "smartAttributes",
             dmNotifyMissingDriveLabel: "missingDrive", dmNotifyRaidLabel: "raid", dmNotifyTemperatureLabel: "temperature",
-            dmNotifyRecoveryLabel: "recovery", dmEmailTest: "test", dmEmailCancel: "close", dmEmailSave: "save"
+            dmNotifyStallLabel: "stall", dmNotifyRecoveryLabel: "recovery", dmEmailTest: "test", dmEmailCancel: "close", dmEmailSave: "save"
         };
         for (const [id, key] of Object.entries(map)) {
             const element = document.getElementById(id);
@@ -959,6 +965,7 @@
         check("dmNotifyMissingDrive", value.notify_missing_drive);
         check("dmNotifyRaid", value.notify_raid);
         check("dmNotifyTemperature", value.notify_temperature);
+        check("dmNotifyStall", value.notify_ffmpeg_stall);
         check("dmNotifyRecovery", value.notify_recovery);
         const password = document.getElementById("dmSmtpPassword");
         if (password) password.placeholder = value.password_set ? text("passwordSaved") : text("noPassword");
@@ -981,7 +988,8 @@
             report_interval: value("dmReport"),
             notify_smart_health: checked("dmNotifySmartHealth"), notify_smart_attributes: checked("dmNotifySmartAttributes"),
             notify_missing_drive: checked("dmNotifyMissingDrive"), notify_raid: checked("dmNotifyRaid"),
-            notify_temperature: checked("dmNotifyTemperature"), notify_recovery: checked("dmNotifyRecovery")
+            notify_temperature: checked("dmNotifyTemperature"), notify_recovery: checked("dmNotifyRecovery"),
+            notify_ffmpeg_stall: checked("dmNotifyStall")
         };
         const password = value("dmSmtpPassword");
         if (password) data.password = password;

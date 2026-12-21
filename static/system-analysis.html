@@ -504,6 +504,17 @@ function photoHeads(drive,write,samples){
 function patternLabel(){
  return reportText("Prozesse bei wiederkehrenden Zugriffen · Hinweise aus den letzten 128 Zugriffen nach Pausen ab 15 s","Processes near recurring I/O · clues from the last 128 bursts after gaps of 15 s or more","Processus lors des accès récurrents · 128 dernières reprises après au moins 15 s","Processos em acessos recorrentes · últimos 128 após pausas de 15 s ou mais","Procesos en accesos recurrentes · últimos 128 tras pausas de 15 s o más");
 }
+function stallTitle(){
+ return reportText("Möglicher FFmpeg-Stillstand","Possible FFmpeg stall","Blocage possible de FFmpeg","Possível bloqueio do FFmpeg","Posible bloqueo de FFmpeg");
+}
+function stallNote(){
+ return reportText(
+ "Mindestens 30 Minuten ab 80 % eines CPU-Kerns, ohne erkennbare Änderung der Dateipositionen oder Lese- und Datenträgerzähler. Auftrag prüfen. Kein automatischer Abbruch.",
+ "At least 30 minutes at 80% of one core or more with unchanged file offsets, read and disk counters. Check the job. No automatic termination.",
+ "Au moins 30 minutes à 80 % d’un cœur ou plus, positions et compteurs de lecture et disque inchangés. Vérifiez la tâche. Aucun arrêt automatique.",
+ "Pelo menos 30 minutos a 80 % de um núcleo ou mais, sem alterações nas posições e contadores de leitura e disco. Verifique a tarefa. Sem paragem automática.",
+ "Al menos 30 minutos al 80 % de un núcleo o más, sin cambios de posición ni contadores de lectura y disco. Revise la tarea. Sin parada automática.");
+}
 function cpuNote(){
  return reportText("CPU je Kern (100 % = ein Kern). Ausgabeformat als Hinweis, keine bestätigte Wiedergabe.","CPU per core (100% = one core). Output format is a clue, playback unconfirmed.","CPU par cœur (100 % = un cœur). Format indicatif, lecture non confirmée.","CPU por núcleo (100 % = um núcleo). Formato indicativo, reprodução não confirmada.","CPU por núcleo (100 % = un núcleo). Formato orientativo, reproducción sin confirmar.");
 }
@@ -678,6 +689,11 @@ function buildPrivateReport(d,period,reportID="",privateRows=null,options={}){
  if(diag.photos?.length){
   section("ZimaOS Photos · "+write);
   grid(photoHeads(device,write,samples),diag.photos.map(([d,y,n,peak,ts,w,gap])=>[drive(d),size(y),num(n),size(peak),when(ts),num(w),num(gap)]));
+ }
+ if(diag.stalls?.length){
+  section(stallTitle()+" · "+t("Verlauf","History","Historique","Histórico","Historial"));
+  add(stallNote());
+  grid([svc,"FFmpeg / Plex","+ min","CPU %","Δ min"],diag.stalls.map(([k,c,id,ts,duration,cpu])=>[service(k),process(c),when(ts),num(cpu),num(duration/60,1)]));
  }
  const workers=d.latest?.activity?.diagnosis?.workers||[];
  if(workers.length){
@@ -1208,6 +1224,16 @@ function renderContent(){
    if(!data.problem)root.append(el("p","sa-note",tr("Messung wird aufgebaut. Der erste CPU-Durchschnitt erscheint nach etwa einer Minute.","Collecting samples. The first CPU average appears after about a minute.")));return}
  const status=new Date(r.ts*1000).toLocaleString(locale());$("saStatus").textContent=status+" · "+data.count+" "+tr("Messungen","samples")+(data.problem||Date.now()/1000-r.ts>180?" · "+tr("Veraltet","Stale"):"");
  const avg=(k,u)=>tr("Ø ","Avg ")+unit(stats[k]?.avg,u)+" · "+tr("Max ","Max ")+unit(stats[k]?.max,u);
+ const alerts=r.activity?.diagnosis?.stalls||[];
+ if(alerts.length&&Date.now()/1000-r.ts<=180){
+  const warning=panel(root,stallTitle());
+  warning.setAttribute("role","alert");
+  warning.append(el("p","sa-note sa-warn",stallNote()));
+  for(const [k,kind,pid,cpu,duration] of alerts){
+   const label=data.activity?.names?.[k]||r.activity.names?.[k]||r.activity.apps?.[k]||k;
+   warning.append(el("p","sa-warn",label+" · "+kind+" · PID "+pid+" · CPU "+fmt(cpu,1)+" % · "+fmt(duration/60,1)+" min"));
+  }
+ }
  const grid=el("div","sa-grid");root.append(grid);
  tile(grid,"cpu",tr("CPU-Auslastung","CPU usage"),r.cpu,"%",avg("cpu","%"),r.cpu,severity(r.cpu,75,90));
  tile(grid,"ram",tr("RAM-Auslastung","RAM usage"),r.ram_pct,"%",unit(r.ram_gib,"GiB")+" / "+unit(r.ram_total,"GiB"),r.ram_pct,severity(r.ram_pct,80,95));
@@ -1284,6 +1310,12 @@ function renderLowerPanels(root,r,hw,mods){
  svc.append(el("p","sa-note",tr("Fehlende Werte: Host-cgroup nicht verfügbar. RAM enthält ggf. Dateicache.","Missing values: host cgroup unavailable. RAM can include file cache.")));
  const ff=panel(root,tr("FFmpeg-Zuordnung (aktuell)","FFmpeg ownership (current)"));
  table(ff,[tr("Gruppe","Group"),tr("Prozesse","Processes")],Object.entries(r.ffmpeg_groups||{}).map(([k,v])=>[k,String(v)]));
+ const past=data.diagnosis?.stalls||[];
+ if(past.length){
+   const t=reportText;
+   ff.append(el("h3","",stallTitle()+" · "+t("Verlauf","History","Historique","Histórico","Historial")),el("p","sa-note",stallNote()));
+   table(ff,[t("Dienst","Service","Service","Serviço","Servicio"),"FFmpeg / Plex","PID",t("Zeitpunkt","Time","Heure","Hora","Hora"),"CPU %","Δ min"],past.map(([k,c,id,ts,duration,cpu])=>[data.activity?.names?.[k]||data.activity?.apps?.[k]||k,c,id,new Date(ts*1000).toLocaleString(locale()),fmt(cpu,1),fmt(duration/60,1)]));
+ }
  const workers=r.activity?.diagnosis?.workers||[];
  if(workers.length){
    const t=reportText;

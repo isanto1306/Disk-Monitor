@@ -4,6 +4,12 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
+## Beta 19 — Possible FFmpeg stalls
+
+System analysis warns when FFmpeg or Plex Transcoder consumes at least 80% of one CPU core for 30 consecutive minutes without observed changes to read and storage counters or descriptor positions. Status output alone does not reset detection. A usable nonzero offset is required. Gaps, missing evidence, progress and process changes reset tracking. This heuristic may miss pipe-only jobs or flag compute-heavy workloads. Check the job before acting. No processes are stopped and media files are never opened by the detector.
+
+Current warnings show the service or container and PID. FFmpeg history retains up to 50 affected processes for the selected period. The shared report omits PIDs and file paths. Optional stall email is off by default. Enable it under email notifications with SMTP configured. Alerts are deduplicated during continuous detection. No changes to initial SMART setup or drive polling.
+
 ## Beta 18 — Process and storage diagnostics
 
 - Current FFmpeg, Plex Scanner and Plex Transcoder processes show service, PID, CPU (100% per core), resident memory and runtime. CPU needs two consecutive samples of the same process. Process peaks appear in new I/O episodes. Plex output flags can suggest analysis or segmented output. They cannot confirm playback. No command lines are retained.
@@ -105,7 +111,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.18`
+- Frontend: `0.32.108-beta.19`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 
