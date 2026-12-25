@@ -4,6 +4,13 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
+## Beta 20 — Daily I/O and Plex activity
+
+- System analysis compares local days (06–24) and nights (00–06) by warning samples and eligible samples. Pressure thresholds remain unchanged. Partial days reflect only observed intervals.
+- Concurrent file transfers, media tools, Plex scanning, transcoding, possible streaming and analysis are distinguished from unexplained pressure. Nighttime Plex analysis suggests possible maintenance. These overlapping hints cannot confirm a scheduled task, playback or causation.
+- All available pressure episodes are reconstructed from the selected sample history independently of the 200 recent non-pressure intervals. The report includes all pressure episodes. Older individual warning samples beyond the latest 250 load on demand from the existing monitor database. Missing or expired samples cannot be recovered.
+- Shared reports use relative day numbers and fixed system process categories. Unknown names remain pseudonymous. No new media probes, SMART or standby changes.
+
 ## Beta 19 — Possible FFmpeg stalls
 
 System analysis warns when FFmpeg or Plex Transcoder consumes at least 80% of one CPU core for 30 consecutive minutes without observed changes to read and storage counters or descriptor positions. Status output alone does not reset detection. A usable nonzero offset is required. Gaps, missing evidence, progress and process changes reset tracking. This heuristic may miss pipe-only jobs or flag compute-heavy workloads. Check the job before acting. No processes are stopped and media files are never opened by the detector.
@@ -111,7 +118,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.19`
+- Frontend: `0.32.108-beta.20`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

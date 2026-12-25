@@ -1,4 +1,10 @@
 """Minute observations. No payloads, file names, or command lines are recorded."""
+from datetime import datetime
+from zoneinfo import ZoneInfo
+if __package__:
+    from .report_summary import copy_hint
+else:
+    from report_summary import copy_hint
 import os
 import re
 from collections import Counter, deque
@@ -217,6 +223,7 @@ class Episode:
         self.modes=Counter()
         self.worker_peaks={}
         self.missing=0
+        self.context=Counter()
         self.process_io=Counter()
 
     def add(self,r,a,d,scanning):
@@ -258,7 +265,7 @@ class Episode:
     def result(self):
         def top(counter):
             return [[*key,v] for key,v in counter.most_common(5) if v]
-        return dict(kind=self.kind,start=self.start,end=self.end,seconds=self.seconds,
+        return dict(context=dict(self.context),kind=self.kind,start=self.start,end=self.end,seconds=self.seconds,
                     samples=self.samples,scans=self.scans,coverage=self.coverage,limited=self.limited,
                     modes=[[*key,n,*self.worker_peaks[key]] for key,n in self.modes.most_common(10)],missing=self.missing,process_io=top(self.process_io),
                     psi=self.psi,wait=self.wait,candidates=top(self.candidates),io=top(self.io),blocked=top(self.blocked),
@@ -266,7 +273,10 @@ class Episode:
 
 
 class Summary:
-    def __init__(self):
+    def __init__(self,zone="UTC"):
+        self.zone=ZoneInfo(zone)
+        self.days={}
+        self.peaks=[]
         self.active={}
         self.done=deque(maxlen=200)
         self.tools={}
@@ -276,7 +286,8 @@ class Summary:
         self.count=0
 
     def close(self,k):
-        self.done.append(self.active.pop(k).result())
+        # Routine service activity must never evict a pressure episode.
+        (self.peaks if k=="io" else self.done).append(self.active.pop(k).result())
         self.count+=1
 
     def add(self,r):
@@ -286,11 +297,17 @@ class Summary:
             prev=self.stall_history.get(key)
             if not prev or duration>=prev[1]:
                 self.stall_history[key]=[r["ts"],duration,cpu]
+        # Attribute an interval ending at midnight to the preceding day.
+        local=datetime.fromtimestamp(r["ts"]-0.000001,self.zone)
+        night=local.hour<6
+        day=self.days.setdefault(local.date().isoformat(),[Counter(),Counter()])[int(night)]
+        day["samples"]+=1
         if not a.get("ready"):
             for k in list(self.active):
                 self.close(k)
             return
         d=a.get("diagnosis",{})
+        day["observed"]+=1
         kinds=set()
         if a["event"]:
             kinds.add("io")
@@ -329,20 +346,47 @@ class Summary:
         for k in list(self.active):
             if k not in kinds or r["ts"]-self.active[k].end>100:
                 self.close(k)
+        if "io" in kinds:
+            hints=set()
+            if copy_hint(a,r.get("network") or {}):
+                hints.add("copy")
+            if "plex" in kinds:
+                hints.add("scan")
+            for _,kind,_,_,_,_,mode in d.get("workers",[]):
+                if kind=="Plex Transcoder":
+                    hints.add("transcode")
+                    if mode=="analysis":
+                        hints.add("analysis")
+                        if night:
+                            hints.add("maintenance")
+                    elif mode=="stream":
+                        hints.add("stream")
+                elif kind=="Plex Media Scanner":
+                    hints.add("scan")
+            if any(name in MEDIA for _,name,*_ in d.get("groups",[])):
+                hints.add("media")
+            if not hints-{"transcode"}:
+                hints.add("unknown")
+            day["peaks"]+=1
+            day.update(sorted(hints))
         for k in sorted(kinds):
             if k not in self.active:
                 self.active[k]=Episode(k,r["ts"])
+            if k=="io":
+                self.active[k].context.update(sorted(hints))
             self.active[k].add(r,a,d,"plex" in kinds)
 
     def result(self):
         running=set(self.active)
         rows=[dict(v.result(),ongoing=True) for v in self.active.values()]
+        rows.extend(reversed(self.peaks))
         rows.extend(reversed(self.done))
+        rows.sort(key=lambda e:e["end"],reverse=True)
         photos=[]
         for dev,v in self.photos.items():
             gap,hits=(v["gaps"].most_common(1) or [(None,0)])[0]
             photos.append([dev,v["total"],v["n"],v["peak"],v["ts"],v["warnings"],gap if hits>=3 and hits*2>=v["n"]-1 else None])
         stalls=sorted(([*key[:3],*v] for key,v in self.stall_history.items()),key=lambda row:row[3],reverse=True)
-        return dict(stalls=stalls[:50],photos=photos,episodes=rows,count=self.count+len(running),
+        return dict(days=self.days,stalls=stalls[:50],photos=photos,episodes=rows,count=self.count+len(running),
                     tools=[[k,t,*v] for (k,t),v in self.tools.items()],
                     services=[[k,dev,*v] for (k,dev),v in self.services.items()])

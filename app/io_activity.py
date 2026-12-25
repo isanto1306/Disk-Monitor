@@ -272,6 +272,7 @@ class Summary:
     def __init__(self):
         self.by_device = {}
         self.events = []
+        self.older = []
         self.names = {}
         self.apps = {}
         self.hints = {}
@@ -296,12 +297,12 @@ class Summary:
             self.events.append([row["ts"],row.get("io_pressure"),row.get("iowait"),
                 io["blocked"],io["top"],io["waiting"],sorted(io["changes"],key=lambda x:x[2]+x[3],reverse=True)[:5]])
             if len(self.events)>250:
-                self.events.pop(0)
+                self.older.append(self.events.pop(0)[:3])
 
     def result(self):
         used = {key for group in self.by_device.values() for key in group}
         used.update(x[2] for e in self.events for x in e[4]+e[5])
         status = {}
         self.names.update({k:v for k,v in container_names(status).items() if k in used})
-        return {**status,"apps":{k:v for k,v in self.apps.items() if k in used},"names":self.names,"devices":self.by_device,"events":self.events[::-1],"hints":self.hints,
+        return {**status,"apps":{k:v for k,v in self.apps.items() if k in used},"names":self.names,"devices":self.by_device,"older":self.older[::-1],"events":self.events[::-1],"hints":self.hints,
                 "count":self.event_count,"seconds":self.seconds,"threshold":PRESSURE}

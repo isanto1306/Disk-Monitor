@@ -144,6 +144,8 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 #saDetail .disk-details-close{background:transparent;border:none;color:#b8c8d8}
 #saDetail .disk-details-close:hover{color:#8cbfff}
 #saDetail>section{overflow:auto;overscroll-behavior:contain;margin:0;padding:16px;border:0;scrollbar-width:thin;scrollbar-color:#658bb6 #13202c}
+#saDetail .sa-days td:nth-child(n+4){white-space:normal;overflow-wrap:anywhere;min-width:145px;text-align:left}
+#saDetail .sa-days{max-height:38vh;overflow:auto;scrollbar-width:thin}
 #saDetail .sa-tablewrap{scrollbar-width:thin}
 #saDetail .sa-tablewrap::-webkit-scrollbar{display:block;height:5px}
 #saDetail select{max-width:100%}
@@ -490,6 +492,39 @@ function knownApp(key,a){
  const apps={"jdownloader2":"JDownloader 2","jdownloader":"JDownloader","scrypted":"Scrypted","uptime-kuma":"Uptime Kuma","music-assistant-server":"Music Assistant","update-monitor":"Update Monitor","disk-monitor":"Disk Monitor","jellyfin":"Jellyfin","emby":"Emby","tautulli":"Tautulli","tdarr":"Tdarr","navidrome":"Navidrome","immich-postgres":"Immich PostgreSQL","immich-redis":"Immich Redis","rss":"RSS","firefox":"Firefox","qbittorrent":"qBittorrent","sonarr":"Sonarr","radarr":"Radarr","lidarr":"Lidarr","komga":"Komga","redis":"Redis","postgres":"PostgreSQL"};
  return Object.hasOwn(apps,name)?apps[name]:"";
 }
+function peakContext(counts){
+ const t=reportText;
+ const labels={
+  copy:t("Kopie möglich","Possible copy","Copie possible","Possível cópia","Posible copia"),
+  scan:"Plex Scanner",transcode:"Plex Transcoder",
+  stream:"Plex · "+workerRole("stream"),analysis:"Plex · "+workerRole("analysis"),
+  maintenance:t("Plex-Wartung möglich","Possible Plex maintenance","Maintenance Plex possible","Possível manutenção Plex","Posible mantenimiento Plex"),
+  media:t("Medienprozess","Media process","Processus média","Processo multimédia","Proceso multimedia"),
+  unknown:t("Ungeklärt","Unexplained","Inexpliqué","Sem explicação","Sin explicar")
+ };
+ return Object.entries(labels).filter(([k])=>Number.isSafeInteger(counts?.[k])&&counts[k]>0).map(([k,v])=>v+" × "+counts[k]).join(" · ");
+}
+function peakDays(days,privateMode){
+ const t=reportText,rows=[],totals={};
+ const day=t("Tag","Day","Jour","Dia","Día"),night=t("Nacht","Night","Nuit","Noite","Noche");
+ const title=t("I/O im Tagesvergleich","Daily I/O","E/S par jour","E/S por dia","E/S por día");
+ const help=t("Spitzen / auswertbare Messungen. Nacht 00–06 Uhr Ortszeit. Nächtliche Plex-Analyse kann Wartung sein. Hinweise können sich überschneiden und belegen keine Ursache.",
+ "Peaks / eligible samples. Night 00–06 local. Overnight Plex analysis may be maintenance. Hints can overlap and do not prove cause.",
+ "Pics / relevés exploitables. Nuit 00–06 h locales. Analyse Plex nocturne potentiellement liée à la maintenance. Indices non exclusifs et sans preuve de causalité.",
+ "Picos / amostras válidas. Noite 00–06 h locais. A análise noturna Plex pode ser manutenção. Indícios sobrepostos não provam a causa.",
+ "Picos / muestras válidas. Noche 00–06 h locales. El análisis nocturno Plex puede ser mantenimiento. Los indicios pueden solaparse y no prueban la causa.");
+ const heads=[day,"06–24",night,"≈ 06–24","≈ 00–06"];
+ const ratio=c=>c.observed?(c.peaks||0)+"/"+c.observed+" ("+((c.peaks||0)*100/c.observed).toFixed(1)+" %)":"—";
+ let first;
+ for(const [date,[d,n]] of Object.entries(days||{}).sort()){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date))continue;
+  first??=Date.parse(date);
+  const i=1+Math.round((Date.parse(date)-first)/86400000);
+  for(const c of [d,n])for(const [k,v] of Object.entries(c))if(Number.isSafeInteger(v))totals[k]=(totals[k]||0)+v;
+  rows.push([privateMode?day+" "+i:date,ratio(d),ratio(n),peakContext(d)||"—",peakContext(n)||"—"]);
+ }
+ return {rows,heads,title,help,summary:peakContext(totals)};
+}
 function workerRole(mode){
  const t=reportText;
  if(mode==="analysis")return t("Analyse möglich","Possible analysis","Analyse possible","Possível análise","Posible análisis");
@@ -562,8 +597,8 @@ function buildPrivateReport(d,period,reportID="",privateRows=null,options={}){
  }
  const fixed=(v,allowed,other="—")=>allowed.includes(v)?v:other;
  const drive=v=>alias(/^nvme/.test(v)?"NVMe":/^md\d/.test(v)?"RAID":"Disk",v);
- const serviceAlias=v=>fixed(v,["mergerfs.service","icewhale-files.service","zimaos-movies.service","zimaos-photos.service","docker.service","systemd-journald.service","cron.service"],alias(/^Docker |^Podman /.test(v)?"Container":"Service",v));
- const process=v=>fixed(v,["ffmpeg","ffprobe","mediainfo","Plex Media Scanner","Plex Media Scan","Plex Transcoder","mergerfs","zimaos-movies","zimaos-photos","icewhale-files","usb-storage","service"],alias("Process",v));
+ const serviceAlias=v=>fixed(v,["mergerfs.service","icewhale-files.service","zimaos-movies.service","zimaos-photos.service","docker.service","systemd-journald.service","cron.service","systemd-udevd.service","containerd.service","smbd.service","auditd.service","nfs-server.service","systemd-logind.service"],alias(/^Docker |^Podman /.test(v)?"Container":"Service",v));
+ const process=v=>/^kworker\//.test(v)?"kworker":/^jbd2\//.test(v)?"jbd2":/^ksoftirqd\//.test(v)?"ksoftirqd":fixed(v,["ffmpeg","ffprobe","mediainfo","Plex Media Scanner","Plex Media Scan","Plex Transcoder","mergerfs","zimaos-movies","zimaos-photos","icewhale-files","usb-storage","service","Plex Media Serv","Plex Media Server","Plex Script Hos","smbd","rsync","dockerd","containerd","systemd-journal","kswapd0","udisksd","nfsd","btrfs-transacti"],alias("Process",v));
  const num=(v,n=2)=>finite(v)?String(Number(v.toFixed(n))):"—";
  const size=v=>!finite(v)?"—":v>=1073741824?num(v/1073741824)+" GiB":v>=1048576?num(v/1048576)+" MiB":num(v/1024)+" KiB";
  const base=d.start;
@@ -654,26 +689,29 @@ function buildPrivateReport(d,period,reportID="",privateRows=null,options={}){
  const metrics=[["cpu","CPU %"],["ram_pct","RAM %"],["ram_available","RAM "+t("verfügbar","available","disponible","disponível","disponible")+" GiB"],["swap_gib","Swap GiB"],["iowait","I/O wait %"],["io_pressure","PSI I/O full %"],["memory_pressure","PSI RAM full %"],["cpu_pressure","PSI CPU %"],["ffmpeg","FFmpeg"],["package_w","CPU package W"]];
  grid([t("Messwert","Metric","Mesure","Métrica","Métrica"),avg,"Min","Max","n"],metrics.filter(([k])=>s[k]).map(([k,title])=>[title,num(s[k].avg),num(s[k].min),num(s[k].max),num(s[k].count,0)]));
  const episodes=diag.episodes||[],events=episodes.filter(e=>e.kind==="io").sort((x,y)=>Math.max(y.psi,y.wait)-Math.max(x.psi,x.wait));
- section(peak+" · Top "+Math.min(10,events.length)+" / "+events.length);
+ const daily=peakDays(diag.days,true);
+ if(daily.rows.length){section(daily.title);add(daily.help,"");grid(daily.heads,daily.rows)}
+ section(peak+" · "+events.length);
  if(events.length){
   const first=events[0],cause=first.candidates?.[0];
   add(t("Stärkste Spitze","Highest peak","Pic maximal","Pico mais alto","Pico máximo")+" · "+when(first.start)+" … "+when(first.end)+" min · PSI "+num(first.psi)+" % · iowait "+num(first.wait)+" %");
   if(cause)add(t("Prüfhinweis","Check","À vérifier","Verificar","Revisar")+" · "+drive(cause[0])+" ≥ 90 % · "+t("Größtes Datenvolumen auf diesem Laufwerk","Most bytes on this drive","Volume dominant sur ce disque","Maior volume neste disco","Mayor volumen en este disco")+" · "+service(cause[1])+" ("+num(cause[2])+"/"+num(first.samples)+")");
   add("");
  }
- if(diag.count>episodes.length)add(t("Ältere Zeiträume teilweise nicht enthalten.","Some older intervals omitted.","Certains intervalles anciens sont omis.","Alguns intervalos antigos omitidos.","Se omiten algunos intervalos antiguos."),"");
+ if(diag.count>episodes.length)add("ℹ "+t("Weitere Dienste","Other services","Autres services","Outros serviços","Otros servicios")+" · "+t("Ältere Zeiträume teilweise nicht enthalten.","Some older intervals omitted.","Certains intervalles anciens sont omis.","Alguns intervalos antigos omitidos.","Se omiten algunos intervalos antiguos."),"");
  add(t("D = wartend. Gleichzeitige Aktivität und offene mergerFS-Dateien beweisen keine Ursache. RAID und Einzellaufwerke nicht addieren. — = keine Angabe.",
  "D = waiting. Overlap and open mergerFS files do not prove causation. Do not sum RAID and member disks. — = unavailable.",
  "D = attente. Simultanéité et fichiers mergerFS ouverts ne prouvent pas la cause. Ne pas additionner RAID et disques. — = indisponible.",
  "D = espera. Simultaneidade e ficheiros mergerFS abertos não provam a causa. Não somar RAID e discos. — = indisponível.",
  "D = espera. La coincidencia y los archivos mergerFS abiertos no prueban la causa. No sumar RAID y discos. — = sin datos."),"");
  const peer=ip=>alias("Peer",ip);
- for(const e of events.slice(0,10)){
+ for(const e of events){
   add("### "+when(e.start)+" … "+when(e.end)+" min · ≈ "+num(e.seconds/60,1)+" min · "+num(e.samples,0)+" "+samples,"",
   "- Max PSI full "+num(e.psi)+" % · Max iowait "+num(e.wait)+" % · Plex Scanner "+num(e.scans)+"/"+num(e.samples));
   const emit=(key,values)=>{if(values.length)add("- "+key+" · "+values.join(", "))};
   emit(device+" ≥ 90 % · "+samples,(e.busy||[]).map(([v,n])=>drive(v)+" × "+num(n)));
   emit("I/O",(e.io||[]).map(([v,k,o,b])=>drive(v)+" / "+service(k)+" "+(o==="r"?read:write)+" "+size(b)));
+  if(e.context)add("- ≈ "+peakContext(e.context));
   emit("FFmpeg / Plex · "+samples,(e.modes||[]).map(([k,c,m,n,cpu,rss])=>service(k)+" / "+process(c)+" · "+workerRole(m)+" × "+num(n)+" · Max CPU "+num(cpu)+" % · Max RSS "+num(rss)+" MiB"));
   emit("Σ R+W · Top",(e.process_io||[]).map(([k,c,v])=>service(k)+" / "+process(c)+" · "+size(v)));
   if(e.missing)add("- /proc/io — · "+samples+" "+num(e.missing));
@@ -1122,6 +1160,7 @@ function renderActivity(root,a,last,diag,labels={}){
    function describe(e){
     detail.replaceChildren();
     note(detail,time(e.start)+" – "+time(e.end)+" · ≈ "+fmt(e.seconds/60,1)+" min · "+e.samples+" "+obs+(e.ongoing?t(" · zuletzt aktiv"," · active at last sample"," · actif au dernier relevé"," · ativo na última medição"," · activo en la última medición"):""));
+    if(e.context&&e.kind==="io")note(detail,"≈ "+peakContext(e.context));
     note(detail,"Max PSI full "+fmt(e.psi,2)+" % · Max iowait "+fmt(e.wait,2)+" % · Plex Media Scanner "+e.scans+" / "+e.samples);
     if(e.modes?.length){
      note(detail,cpuNote());
@@ -1189,13 +1228,35 @@ function renderActivity(root,a,last,diag,labels={}){
   note(p,t("Nur erfasste Intervalle. RAID und Einzellaufwerke können dieselben Daten zählen.","Recorded intervals only. RAID and drives may count the same data.","Intervalles enregistrés uniquement. Le RAID et les disques peuvent compter les mêmes données.","Apenas intervalos registados. RAID e discos podem contar os mesmos dados.","Solo intervalos registrados. RAID y discos pueden contar los mismos datos."));
  }else note(p,!last?.ready?t("Warte auf zwei Messungen.","Waiting for two samples.","En attente de deux mesures.","A aguardar duas medições.","Esperando dos mediciones."):!last.groups?t("Keine Dienstzähler verfügbar.","Service counters unavailable.","Compteurs indisponibles.","Contadores indisponíveis.","Contadores no disponibles."):t("Keine zugeordneten Zugriffe.","No attributed I/O.","Aucune E/S attribuée.","Sem E/S atribuída.","Sin E/S atribuida."));
  const q=panel(root,t("I/O-Spitzen","I/O peaks","Pics d’E/S","Picos de E/S","Picos de E/S"));
- note(q,t("I/O-Druck (full) oder I/O-Wartezeit","I/O pressure (full) or I/O wait","Pression E/S (full) ou attente E/S","Pressão de E/S (full) ou espera de E/S","Presión de E/S (full) o espera de E/S")+" ≥ "+a.threshold+" % · "+a.events.length+" / "+a.count+" "+t("Messungen angezeigt","samples shown","mesures affichées","medições apresentadas","mediciones mostradas"));
+ const daily=peakDays(diag?.days,false);
+ if(daily.rows.length){
+  q.append(el("h4","",daily.title));note(q,daily.help);
+  const comparison=el("div","sa-days");table(comparison,daily.heads,daily.rows.reverse());q.append(comparison);
+ }
+ note(q,t("I/O-Druck (full) oder I/O-Wartezeit","I/O pressure (full) or I/O wait","Pression E/S (full) ou attente E/S","Pressão de E/S (full) ou espera de E/S","Presión de E/S (full) o espera de E/S")+" ≥ "+a.threshold+" % · "+(a.events.length+(a.older?.length||0))+" / "+a.count+" "+t("Messungen angezeigt","samples shown","mesures affichées","medições apresentadas","mediciones mostradas"));
  if(!a.events.length)return;
- if(!a.events.some(x=>String(x[0])===ioTime))ioTime="";
+ const minuteRows=a.events.concat(a.older||[]);
+ if(!minuteRows.some(x=>String(x[0])===ioTime))ioTime="";
  const detail=el("div"),process=t("Prozess","Process","Processus","Processo","Proceso");
- function show(key){
+ let requestId=0;
+ async function show(key){
+  const id=++requestId;
   ioTime=key;detail.replaceChildren();
-  const [stamp,psi,wait,count,top,blocked,groups]=a.events.find(x=>String(x[0])===key)||a.events[0];
+  let selected=minuteRows.find(x=>String(x[0])===key)||minuteRows[0];
+  if(selected.length===3){
+   note(detail,"…");
+   try{
+    const response=await fetch("/api/system-analysis/peak?ts="+encodeURIComponent(selected[0]),{cache:"no-store"});
+    if(!response.ok)throw Error();
+    selected=await response.json();
+    if(id!==requestId)return;
+    detail.replaceChildren();
+   }catch{
+    if(id===requestId)detail.replaceChildren(el("p","sa-note",t("Messung nicht verfügbar","Sample unavailable","Mesure indisponible","Medição indisponível","Medición no disponible")));
+    return;
+   }
+  }
+  const [stamp,psi,wait,count,top,blocked,groups]=selected;
   note(detail,new Date(stamp*1000).toLocaleString(locale())+" · PSI "+fmt(psi,1)+" % · iowait "+fmt(wait,1)+" %");
   if(groups.length)table(detail,heads,rows(groups));
   note(detail,t("Prozesse über alle Laufwerke. Gleichzeitige Aktivität belegt keine Ursache.","Processes across all drives. Concurrent activity does not prove causation.","Processus sur tous les disques. La simultanéité ne prouve pas la cause.","Processos em todos os discos. A simultaneidade não prova a causa.","Procesos en todos los discos. La coincidencia no demuestra la causa."));
@@ -1204,7 +1265,7 @@ function renderActivity(root,a,last,diag,labels={}){
   note(detail,t("Wartend (D)","Waiting (D)","En attente (D)","Em espera (D)","En espera (D)")+" · "+count);
   if(blocked.length)table(detail,[process,"PID",heads[1]],blocked.map(([c,id,n])=>[c,id,name(n)]));
  }
- choose(q,t("Zeitpunkt","Time","Heure","Hora","Hora"),[["",t("Neueste Spitze","Latest peak","Dernier pic","Último pico","Último pico")],...a.events.map(([ts,psi,w])=>[String(ts),new Date(ts*1000).toLocaleString(locale())+" · PSI "+fmt(psi,1)+" % · iowait "+fmt(w,1)+" %"])],ioTime,show);
+ choose(q,t("Zeitpunkt","Time","Heure","Hora","Hora"),[["",t("Neueste Spitze","Latest peak","Dernier pic","Último pico","Último pico")],...minuteRows.map(([ts,psi,w])=>[String(ts),new Date(ts*1000).toLocaleString(locale())+" · PSI "+fmt(psi,1)+" % · iowait "+fmt(w,1)+" %"])],ioTime,show);
  q.append(detail);show(ioTime);
 }
 
@@ -1247,6 +1308,8 @@ function renderContent(){
  const health=panel(root,tr("Automatische Systembewertung","Automatic system assessment"));
  const checks=[[tr("CPU","CPU"),stats.cpu?.avg,stats.cpu?.max,75,90],[tr("RAM","RAM"),stats.ram_pct?.avg,stats.ram_pct?.max,80,95],[tr("I/O-Wartezeit","I/O wait"),stats.iowait?.avg,stats.iowait?.max,10,30],[tr("I/O-Druck","I/O pressure"),stats.io_pressure?.avg,stats.io_pressure?.max,10,30],[tr("Speicherdruck","Memory pressure"),stats.memory_pressure?.avg,stats.memory_pressure?.max,1,10],[tr("FFmpeg-Prozesse","FFmpeg processes"),stats.ffmpeg?.avg,stats.ffmpeg?.max,10,25]];
  for(const [name,a,m,w,c] of checks){const level=severity(m,w,c);const line=el("div","sa-line");line.append(el("span","",name+" · Ø "+fmt(a)+" / "+tr("Max ","Max ")+fmt(m)),el("span",level,!Number.isFinite(m)?tr("Keine Daten","Unavailable"):level==="sa-bad"?tr("Kritische Spitze","Critical peak"):level?tr("Erhöhte Spitze","Elevated peak"):tr("Unauffällig","Normal")));health.append(line)}
+ const observations=peakDays(data.diagnosis?.days,false);
+ if(observations.summary)health.append(el("p","sa-note","I/O ≈ "+observations.summary+" · "+observations.help));
  health.append(el("p","sa-note",tr("Schwellenwerte sind Diagnosehinweise für den gewählten Zeitraum, kein Nachweis eines Defekts. FFmpeg wird systemweit gezählt.","Thresholds are diagnostic hints for the selected period, not proof of failure. FFmpeg is counted system-wide.")));
  const trend=panel(root,tr("Ressourcenverlauf (%)","Resource history (%)"));
  chart(trend,data.history,[["cpu","CPU","#62ce9a"],["ram_pct","RAM","#73adf3"],["iowait",tr("I/O-Wartezeit","I/O wait"),"#f0b765"],["io_pressure",tr("I/O-Druck","I/O pressure"),"#ee8696"]],100);
@@ -1353,7 +1416,7 @@ function renderLowerPanels(root,r,hw,mods){
 async function load(){
  if(busy||!dialog.open)return;busy=true;$("saRefresh").disabled=true;
  for(const b of $("saPeriod").children)b.disabled=true;
- try{const response=await fetch("/api/system-analysis?period="+encodeURIComponent($("saPeriod").value)+"&network_hour="+netHour,{cache:"no-store"});if(!response.ok){
+ try{const response=await fetch("/api/system-analysis?period="+encodeURIComponent($("saPeriod").value)+"&network_hour="+netHour+"&local_zone="+encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone||"UTC"),{cache:"no-store"});if(!response.ok){
    if(response.status===503&&(await response.json()).detail==="cacheError"){
      $("saStatus").textContent=word("cacheError");return;
    }

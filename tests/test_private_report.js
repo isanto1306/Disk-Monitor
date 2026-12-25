@@ -15,6 +15,15 @@ function verify(s){
  assert(s.includes("Peer-1")&&s.includes("Container-1")&&s.includes("Disk-1"));
 }
 (async()=>{
+ const batch={...fixture,diagnosis:{...fixture.diagnosis,
+  days:{"2026-12-25":[{observed:2,peaks:1,copy:1},{observed:1,peaks:1,maintenance:1}]},
+  episodes:Array.from({length:251},(_,i)=>({...episode,context:{maintenance:1,[secret]:1},process_io:[[secret,"jbd2/"+secret,100]],start:episode.start+i}))}};
+ const full=api.buildPrivateReport(batch,"7d");
+ verify(full);
+ assert(!full.includes("2026-12-25"));
+ assert(full.includes("Plex-Wartung möglich")&&full.includes("jbd2"));
+ assert.equal(full.match(/^### /gm).length,251);
+
  for(language of ["de","en","fr","es","pt"])verify(api.buildPrivateReport(fixture,secret));
  const opts=(apps,clock)=>api.buildPrivateReport(fixture,"24h","",null,{apps,clock});
  fixture.latest.activity={diagnosis:{workers:[[docker,"ffmpeg",secret,23.5,124,3600,"unknown"]]}};

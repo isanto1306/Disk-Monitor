@@ -607,14 +607,30 @@ def install(app, require_auth):
         if THREAD:
             THREAD.join(timeout=3)
 
+    @app.get("/api/system-analysis/peak")
+    def peak(request: Request, ts: float):
+        require_auth(request)
+        # Read one existing sample from the monitor cache only.
+        if not math.isfinite(ts) or ts < time.time()-RANGES["90d"]:
+            raise HTTPException(404,"Expired")
+        with connect() as db:
+            item=db.execute("SELECT payload FROM samples WHERE ts = ?",(ts,)).fetchone()
+        if item:
+            activity=io_activity.Summary()
+            activity.add(json.loads(item[0]))
+            if activity.events:
+                return activity.events[0]
+        raise HTTPException(404,"No sample")
+
     @app.get("/api/system-analysis")
-    def history(request: Request, period: str = "24h", network_hour: int = 0, report_zone: str = ""):
+    def history(request: Request, period: str = "24h", network_hour: int = 0, report_zone: str = "", local_zone: str = ""):
         require_auth(request)
         if period not in RANGES:
             raise HTTPException(400, "Invalid period")
         end = time.time()
         cutoff = end - RANGES[period]
         try:
+            diagnosis = io_activity.io_diagnosis.Summary(report_zone or local_zone or "UTC")
             report = report_summary.Report(cutoff,end,report_zone) if report_zone else None
         except (ValueError,KeyError,OSError):
             raise HTTPException(400,"Invalid report time zone")
@@ -622,7 +638,6 @@ def install(app, require_auth):
         points, batch = [], []
         activity = io_activity.Summary()
         network = network_activity.Summary()
-        diagnosis = io_activity.io_diagnosis.Summary()
         ram_sources = {}
         totals = {"package_wh": None, "ram_wh": None}
         stats, svc = {}, {name: {} for name in SERVICES}
