@@ -5,9 +5,9 @@ else:
 
 """Read-only host telemetry, independent of SMART/standby polling."""
 if __package__:
-    from . import io_activity, network_activity, report_summary
+    from . import io_activity, network_activity, report_summary, network_drives
 else:
-    import io_activity, network_activity, report_summary
+    import io_activity, network_activity, report_summary, network_drives
 
 import ipaddress
 import json
@@ -491,6 +491,17 @@ def sample():
         row["network"] = network_activity.collect(PROC, SYS, current, prev, row)
     except (OSError,ValueError,TypeError,RuntimeError,OverflowError):
         LOGGER.warning("Network sample unavailable", exc_info=True)
+    try:
+        row["netDrives"]=network_drives.collect(PROC,SYS,current,prev,row)
+        for drive in row["netDrives"]["drives"]:
+            for key in drive["access"]:
+                name=current.get("network_names",{}).get(key) or current.get("appdata",{}).get(key)
+                if name:
+                    row["activity"].setdefault("names",{})[key]=name
+    except (OSError,ValueError,TypeError,RuntimeError,OverflowError,KeyError):
+        LOGGER.warning("Network drive counters unavailable")
+    finally:
+        current.pop("driveCandidates",None)
     return row
 
 
@@ -637,6 +648,7 @@ def install(app, require_auth):
         # Stream records to keep RAM bounded even for a 90-day history.
         points, batch = [], []
         activity = io_activity.Summary()
+        drives = network_drives.Summary()
         network = network_activity.Summary()
         ram_sources = {}
         totals = {"package_wh": None, "ram_wh": None}
@@ -681,6 +693,7 @@ def install(app, require_auth):
                 if report:
                     report.add(row)
                 activity.add(row)
+                drives.add(row)
                 diagnosis.add(row)
                 network.add(row,network_hour)
                 latest = row
@@ -714,7 +727,7 @@ def install(app, require_auth):
         if PREV:
             activity.apps.update(PREV.get("appdata", {}))
             activity.hints.update(PREV.get("container_hints", {}))
-        return {"wakeAudit":wake_audit.history(cutoff),"report":report.result() if report else None,"diagnosis":diagnosis.result(),"network":{**network.result(),"labels":network_labels()},"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
+        return {"netDrives":drives.result(),"wakeAudit":wake_audit.history(cutoff),"report":report.result() if report else None,"diagnosis":diagnosis.result(),"network":{**network.result(),"labels":network_labels()},"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
                 "count":count,"start":start,"summary":finish(stats),
                 "history":points,"ram_sources":ram_sources,"totals":totals,"services":{k:finish(v) for k,v in svc.items()},
                 "tariff":tariff,"coverage_seconds":coverage}

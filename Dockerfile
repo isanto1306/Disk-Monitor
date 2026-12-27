@@ -25,6 +25,7 @@ COPY app/entrypoint_header_stable.py /app/entrypoint_header_stable.py
 COPY app/email_notifications.py /app/email_notifications.py
 COPY app/benchmark.py /app/benchmark.py
 COPY app/board_info.py /app/board_info.py
+COPY app/network_drives.py /app/network_drives.py
 COPY app/network_activity.py /app/network_activity.py
 COPY app/report_summary.py /app/report_summary.py
 COPY app/io_diagnosis.py /app/io_diagnosis.py

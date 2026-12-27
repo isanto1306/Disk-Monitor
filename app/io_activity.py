@@ -205,6 +205,7 @@ def collect(proc, sys, current, previous, row):
     capture = io_diagnosis.Capture(current,prev)
     capture.configure(proc,row["dt"])
     pids, hints, top, blocked, count = tasks(proc,prev.get("io_pids",{}),paths,representatives,capture)
+    current["driveCandidates"] = capture.candidates
     current["io_pids"] = pids
     devices = {}
     for line in (read(proc/"diskstats") or "").splitlines():

@@ -15,6 +15,12 @@ function verify(s){
  assert(s.includes("Peer-1")&&s.includes("Container-1")&&s.includes("Disk-1"));
 }
 (async()=>{
+ const unc="//"+peer+"/"+secret;
+ fixture.netDrives={drives:[{src:unc,proto:"SMB",access:{[docker]:secret},opened:{[docker]:2},n:2,read:4096,write:64,peaks:1,plex:1,errors:0}],stats:{read:2,readTime:500,readMax:700}};
+ episode.remote=[[unc,1]];
+ const redacted=api.buildPrivateReport(fixture,"24h");
+ verify(redacted);
+ assert(redacted.includes("Share-1")&&redacted.includes("250"));
  const batch={...fixture,diagnosis:{...fixture.diagnosis,
   days:{"2026-12-25":[{observed:2,peaks:1,copy:1},{observed:1,peaks:1,maintenance:1}]},
   episodes:Array.from({length:251},(_,i)=>({...episode,context:{maintenance:1,[secret]:1},process_io:[[secret,"jbd2/"+secret,100]],start:episode.start+i}))}};

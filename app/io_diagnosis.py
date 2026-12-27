@@ -223,12 +223,17 @@ class Episode:
         self.modes=Counter()
         self.worker_peaks={}
         self.missing=0
+        self.remote=Counter()
         self.context=Counter()
         self.process_io=Counter()
 
     def add(self,r,a,d,scanning):
         self.end=r["ts"]
         self.samples+=1
+        if self.kind=="io":
+            for share in r.get("netDrives",{}).get("drives",[]):
+                if share["volume"] and any(share["volume"][:2]):
+                    self.remote[share["src"]]+=1
         self.seconds+=r["dt"]
         self.scans+=int(scanning)
         self.coverage+=int("diagnosis" in a)
@@ -265,7 +270,7 @@ class Episode:
     def result(self):
         def top(counter):
             return [[*key,v] for key,v in counter.most_common(5) if v]
-        return dict(context=dict(self.context),kind=self.kind,start=self.start,end=self.end,seconds=self.seconds,
+        return dict(remote=self.remote.most_common(),context=dict(self.context),kind=self.kind,start=self.start,end=self.end,seconds=self.seconds,
                     samples=self.samples,scans=self.scans,coverage=self.coverage,limited=self.limited,
                     modes=[[*key,n,*self.worker_peaks[key]] for key,n in self.modes.most_common(10)],missing=self.missing,process_io=top(self.process_io),
                     psi=self.psi,wait=self.wait,candidates=top(self.candidates),io=top(self.io),blocked=top(self.blocked),
@@ -365,7 +370,14 @@ class Summary:
                     hints.add("scan")
             if any(name in MEDIA for _,name,*_ in d.get("groups",[])):
                 hints.add("media")
-            if not hints-{"transcode"}:
+            net=r.get("netDrives",{})
+            if any(drive["volume"] and any(drive["volume"][:2]) for drive in net.get("drives",[])):
+                hints.add("smb")
+            if any(net.get("stats",{}).get(k) for k in ("readSlow","writeSlow")):
+                hints.add("slow")
+            if any(c=="cifsd" for c,*_ in a.get("top",[])+a.get("waiting",[])):
+                hints.add("cifs")
+            if not hints-{"transcode","cifs"}:
                 hints.add("unknown")
             day["peaks"]+=1
             day.update(sorted(hints))

@@ -4,6 +4,14 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
+## Beta 21 — Network drives
+
+- System analysis now has a Network drives tile in all five languages. It discovers SMB/CIFS and NFS mounts from host PID 1 mountinfo and groups repeated mount paths. NFS is inventory only.
+- Where Linux exposes CIFS Stats, per-share read/write bytes and failed read/write operations are calculated from consecutive counters. First samples, gaps and counter resets require a new baseline. Missing values appear as dashes.
+- SMB read/write operations, average response times, slow responses and session/share reconnects are aggregate measurements. Maximum response times are kernel counter maxima at the latest sample, not period maxima. The threshold is in seconds.
+- Container mounts indicate access. Sampled open descriptors and concurrent Plex activity during I/O peaks are clues only. They cannot establish which process transferred the bytes. Process and share totals must not be added together.
+- The private report replaces server and share paths with Share aliases. Local history contains share identifiers and container mappings. No probes of remote files, additional Docker permissions or changes to SMART and standby settings. Measurements begin after the update.
+
 ## Beta 20 — Daily I/O and Plex activity
 
 - System analysis compares local days (06–24) and nights (00–06) by warning samples and eligible samples. Pressure thresholds remain unchanged. Partial days reflect only observed intervals.
@@ -118,7 +126,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.20`
+- Frontend: `0.32.108-beta.21`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 
