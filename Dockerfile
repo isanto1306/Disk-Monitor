@@ -30,6 +30,7 @@ COPY app/network_activity.py /app/network_activity.py
 COPY app/report_summary.py /app/report_summary.py
 COPY app/io_diagnosis.py /app/io_diagnosis.py
 COPY app/io_activity.py /app/io_activity.py
+COPY app/stability.py /app/stability.py
 COPY app/system_analysis.py /app/system_analysis.py
 COPY app/power_profiles.json /app/power_profiles.json
 COPY static/ /app/static/

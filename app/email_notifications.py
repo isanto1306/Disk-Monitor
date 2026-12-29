@@ -71,6 +71,7 @@ def _default_config():
         "notify_temperature": True,
         "notify_recovery": True,
         "notify_ffmpeg_stall": False,
+        "notify_overload": False,
     }
 
 
@@ -144,6 +145,7 @@ class EmailSettingsPayload(BaseModel):
     notify_temperature: bool = True
     notify_recovery: bool = True
     notify_ffmpeg_stall: bool = False
+    notify_overload: bool = False
 
 
 class UiLanguagePayload(BaseModel):
@@ -217,6 +219,7 @@ def _clean_config(raw: dict, preserve_password: str = ""):
         cfg[key] = bool(raw.get(key, True))
 
     cfg["notify_ffmpeg_stall"]=bool(raw.get("notify_ffmpeg_stall",False))
+    cfg["notify_overload"]=bool(raw.get("notify_overload",False))
     if cfg["enabled"]:
         _validate_sendable(cfg)
 
@@ -972,6 +975,30 @@ def _check_stalls(cfg,snapshot):
         _stall_retry=time.monotonic()+900
 
 
+_overload_retry=0
+_overload_active=False
+
+def _check_overload(cfg,snapshot):
+    global _overload_retry,_overload_active
+    now=time.monotonic()
+    if not snapshot or now-snapshot[0]>100 or not cfg.get("enabled") or not cfg.get("notify_overload"):
+        return
+    _,flags,ff,blocked,ram,groups=snapshot
+    if not flags:
+        _overload_active=False
+        return
+    if _overload_active or now<_overload_retry:
+        return
+    title={"de":"Mögliche Systemüberlastung","en":"Possible system overload",
+           "fr":"Surcharge système possible","pt":"Possível sobrecarga do sistema",
+           "es":"Posible sobrecarga del sistema"}[_resolve_language(cfg)]
+    lines=[", ".join(flags),f"FFmpeg {ff} · D {blocked} · RAM {round(ram or 0,1)} %"]
+    lines.extend(f"{k} × {v}" for k,v in groups)
+    if _send_event(cfg,title,chr(10).join(lines),drive_hint=False):
+        _overload_active=True
+    _overload_retry=now+900
+
+
 async def _monitor_loop():
     await asyncio.sleep(STARTUP_GRACE_SECONDS)
     while True:
@@ -1086,7 +1113,29 @@ def send_test_email(request: Request):
     return {"success": True}
 
 
+async def _overload_loop():
+    # Only inspect the in-memory alert. Never trigger a disk list refresh here.
+    if __package__:
+        from . import stability
+    else:
+        import stability
+    seen=None
+    while True:
+        try:
+            snapshot=stability.latest
+            if snapshot and snapshot[0]!=seen:
+                with CONFIG_LOCK:
+                    cfg=dict(CONFIG)
+                if cfg.get("enabled") and cfg.get("notify_overload"):
+                    await asyncio.to_thread(_check_overload,cfg,snapshot)
+                seen=snapshot[0]
+        except Exception as exc:
+            _record_send_error(exc)
+        await asyncio.sleep(5)
+
+
 async def _startup_email_monitor():
+    asyncio.create_task(_overload_loop())
     asyncio.create_task(_monitor_loop())
 
 

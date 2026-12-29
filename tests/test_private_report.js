@@ -15,6 +15,8 @@ function verify(s){
  assert(s.includes("Peer-1")&&s.includes("Container-1")&&s.includes("Disk-1"));
 }
 (async()=>{
+ fixture.stability={count:1,incidents:[[episode.start,episode.end,true,[[episode.start,["blocked",secret],11,86,8,1,87,65,302,158,[[docker,secret,387,387]],[[secret,10,1,4,50]]]]]],owners:[[secret,10,1,4,50]],services:[[secret,45,23000,["5","max","max","max 100000"]]]};
+ assert(api.buildPrivateReport(fixture,"24h").includes("387/387"));
  const unc="//"+peer+"/"+secret;
  fixture.netDrives={drives:[{src:unc,proto:"SMB",access:{[docker]:secret},opened:{[docker]:2},n:2,read:4096,write:64,peaks:1,plex:1,errors:0}],stats:{read:2,readTime:500,readMax:700}};
  episode.remote=[[unc,1]];

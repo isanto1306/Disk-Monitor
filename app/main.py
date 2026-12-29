@@ -1,7 +1,7 @@
 if __package__:
-    from . import wake_audit
+    from . import wake_audit, stability
 else:
-    import wake_audit
+    import wake_audit, stability
 
 import asyncio
 import json
@@ -4940,10 +4940,11 @@ def http_get_json(
             url,
             headers={
                 "Accept": "application/json",
-                "User-Agent": "Disk-Monitor/0.22.9"
+                "User-Agent": f"Disk-Monitor/{app.version}"
             }
         )
 
+        stability.api_call()
         with urlopen(
             request,
             timeout=timeout
@@ -4985,10 +4986,11 @@ def http_put_json(
             headers={
                 "Accept": "application/json",
                 "Content-Type": "application/json",
-                "User-Agent": "Disk-Monitor/0.22.9"
+                "User-Agent": f"Disk-Monitor/{app.version}"
             }
         )
 
+        stability.api_call()
         with urlopen(
             request,
             timeout=timeout
@@ -5126,6 +5128,7 @@ def discover_zimaos_local_storage(
 def get_zimaos_standby(
     device
 ):
+    stability.invalidate(("state",device))
 
     device_path = f"/dev/{device}"
 
@@ -5329,6 +5332,7 @@ def get_zimaos_standby_timer():
     }
 
 
+@stability.change_timer
 def set_zimaos_standby_timer(
     level
 ):
@@ -6279,9 +6283,7 @@ def check_power_state(
         "UNKNOWN"
     ):
 
-        zimaos_state = get_zimaos_standby(
-            device
-        )
+        zimaos_state = stability.cached(("state",device),lambda:get_zimaos_standby(device))
 
         if zimaos_state.get(
             "available"
@@ -11034,6 +11036,7 @@ def put_hdd_in_standby(
     device,
     device_path
 ):
+    stability.invalidate(("state",device))
 
     transport = get_device_transport(
         device,
@@ -11496,9 +11499,7 @@ def disks(
 
     disk_list = get_disks()
 
-    standby_timer = (
-        get_zimaos_standby_timer()
-    )
+    standby_timer = stability.cached("timer",get_zimaos_standby_timer)
 
     storage_usage = (
         get_storage_usage_summary(
@@ -12696,7 +12697,7 @@ def status(
 
     return {
         "service": "Disk Monitor",
-        "version": "0.22.14",
+        "version": app.version,
         "status": "running",
         "release_credentials_required": True,
         "login_rate_limit": True,

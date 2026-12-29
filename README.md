@@ -4,6 +4,14 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
+## Beta 22 — System stability and ZimaOS polling
+
+- Dashboard reads share a serialized cache. Drive status uses a five-second interval and the shared timer uses 60 seconds. After overload detection these increase to 20 and 180 seconds for two minutes. Manual verification and timer updates use fresh reads. The ZimaOS HTTP user agent follows the installed version.
+- System stability shows media process peaks, blocked tasks, per-service and container process counts, CPU and summed RSS, selected systemd resource limits, monitor process CPU and RSS, and ZimaOS API calls. Shared memory may appear in multiple RSS values. Services without explicit limits may inherit restrictions.
+- The latest ten gaps over 150 seconds or detected restarts include up to 30 minutes of available preceding samples. A changed host boot marker is required for reboot classification. Older data supports gap and media history only where recorded. Local boot markers, process IDs and raw names are excluded from the private stability report.
+- Flagged minute samples trigger lightweight /proc snapshots at ten-second intervals until the next regular sample. The latest 180 extra snapshots and 60 flagged minutes in the selected range are shown separately. Extra samples are stored in the existing monitor cache. No new drive probes, SMART setup changes or automatic process termination.
+- Diagnostic triggers are 32 media workers, growth by 16 per service, 16 blocked processes, 90% RAM use, 10% full memory pressure, 95% CPU or 50% I/O wait or full pressure. These are heuristics. Overload email is opt-in with configured SMTP and a 15-minute cooldown. A freeze or power loss can interrupt recording or notification.
+
 ## Beta 21 — Network drives
 
 - System analysis now has a Network drives tile in all five languages. It discovers SMB/CIFS and NFS mounts from host PID 1 mountinfo and groups repeated mount paths. NFS is inventory only.
@@ -126,7 +134,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.21`
+- Frontend: `0.32.108-beta.22`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

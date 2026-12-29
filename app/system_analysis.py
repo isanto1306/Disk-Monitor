@@ -1,7 +1,7 @@
 if __package__:
-    from . import wake_audit
+    from . import wake_audit, stability
 else:
-    import wake_audit
+    import wake_audit, stability
 
 """Read-only host telemetry, independent of SMART/standby polling."""
 if __package__:
@@ -28,7 +28,7 @@ SYS = Path("/host/sys")
 CACHE = Path("/app/cache")
 DB = CACHE / "system_analysis.sqlite3"
 PROFILE = CACHE / "system_analysis_ram.json"
-SERVICES = ("zimaos", "zimaos-message-bus", "zimaos-app-management",
+SERVICES = ("icewhale-files", "zimaos-local-storage", "zimaos", "zimaos-message-bus", "zimaos-app-management",
             "zimaos-movies", "zimaos-photos", "systemd-journald")
 RANGES = {"1h": 3600, "24h": 86400, "7d": 604800, "30d": 2592000, "90d": 7776000}
 LOCK = threading.Lock()
@@ -502,12 +502,14 @@ def sample():
         LOGGER.warning("Network drive counters unavailable")
     finally:
         current.pop("driveCandidates",None)
+    stability.record(row,current,prev,PROC,SYS)
     return row
 
 
 def connect():
     db = sqlite3.connect(DB, timeout=10)
     db.execute("CREATE TABLE IF NOT EXISTS samples(ts REAL PRIMARY KEY, payload TEXT NOT NULL)")
+    db.execute("CREATE TABLE IF NOT EXISTS bursts(ts REAL PRIMARY KEY, payload TEXT NOT NULL)")
     return db
 
 
@@ -521,20 +523,37 @@ def worker():
     last_cleanup = 0
     while not STOP.is_set():
         begin = time.monotonic()
+        rapid=False
         phase = "sampleError"
         try:
             row = sample()
+            rapid=bool(row["stability"]["flags"])
             phase = "cacheError"
             with connect() as db:
                 db.execute("INSERT OR REPLACE INTO samples VALUES (?,?)",
                            (row["ts"], json.dumps(row, allow_nan=False, separators=(",",":"))))
                 if row["ts"] - last_cleanup > 86400:
                     db.execute("DELETE FROM samples WHERE ts < ?", (row["ts"]-RANGES["90d"],))
+                    db.execute("DELETE FROM bursts WHERE ts < ?", (row["ts"]-RANGES["90d"],))
                     last_cleanup = row["ts"]
             FAILURE = None
         except Exception:
             FAILURE = phase
             LOGGER.exception("System analysis sample failed")
+        if rapid:
+            for offset in range(10,60,10):
+                delay=begin+offset-time.monotonic()
+                if delay<=0:
+                    continue
+                if STOP.wait(delay):
+                    return
+                try:
+                    detail=stability.brief(PROC)
+                    with connect() as db:
+                        db.execute("INSERT OR REPLACE INTO bursts VALUES (?,?)",(detail[0],json.dumps(detail,allow_nan=False)))
+                except Exception:
+                    LOGGER.warning("Extra stability sample unavailable")
+                    break
         STOP.wait(max(1, 60-(time.monotonic()-begin)))
 
 
@@ -648,6 +667,7 @@ def install(app, require_auth):
         # Stream records to keep RAM bounded even for a 90-day history.
         points, batch = [], []
         activity = io_activity.Summary()
+        stability_log=stability.Summary()
         drives = network_drives.Summary()
         network = network_activity.Summary()
         ram_sources = {}
@@ -693,6 +713,7 @@ def install(app, require_auth):
                 if report:
                     report.add(row)
                 activity.add(row)
+                stability_log.add(row)
                 drives.add(row)
                 diagnosis.add(row)
                 network.add(row,network_hour)
@@ -716,6 +737,7 @@ def install(app, require_auth):
                 if len(batch) >= step:
                     flush()
             flush()
+            rapid=[json.loads(p) for (p,) in db.execute("SELECT payload FROM bursts WHERE ts>=? ORDER BY ts DESC LIMIT 180",(cutoff,))]
         try:
             tariff = json.loads((CACHE/"energy_tariff.json").read_text())
         except (OSError,ValueError):
@@ -727,7 +749,7 @@ def install(app, require_auth):
         if PREV:
             activity.apps.update(PREV.get("appdata", {}))
             activity.hints.update(PREV.get("container_hints", {}))
-        return {"netDrives":drives.result(),"wakeAudit":wake_audit.history(cutoff),"report":report.result() if report else None,"diagnosis":diagnosis.result(),"network":{**network.result(),"labels":network_labels()},"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
+        return {"stability":dict(stability_log.result(),rapid=rapid),"netDrives":drives.result(),"wakeAudit":wake_audit.history(cutoff),"report":report.result() if report else None,"diagnosis":diagnosis.result(),"network":{**network.result(),"labels":network_labels()},"activity":activity.result(),"problem":problem,"hardware":HARDWARE,"profile":profile(),"latest":latest,
                 "count":count,"start":start,"summary":finish(stats),
                 "history":points,"ram_sources":ram_sources,"totals":totals,"services":{k:finish(v) for k,v in svc.items()},
                 "tariff":tariff,"coverage_seconds":coverage}

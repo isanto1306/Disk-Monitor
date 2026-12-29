@@ -114,6 +114,11 @@ class Capture:
         self.prior=prev.get("worker_ticks",{})
         self.ticks=current["worker_ticks"]={}
         self.workers=[]
+        self.owners={}
+        self.old_cpu=prev.get("owner_cpu",{})
+        self.owner_cpu=current["owner_cpu"]={}
+        self.hz=os.sysconf("SC_CLK_TCK")
+        self.page=os.sysconf("SC_PAGE_SIZE")/MIB
         self.prior_progress=prev.get("ff_progress",{})
         self.progress=current["ff_progress"]={}
         self.watch={}
@@ -131,6 +136,21 @@ class Capture:
             pass
 
     def worker(self,pid,key,comm,owner,fields):
+        # Reuse the existing proc stat scan, including workers beyond the detail cap.
+        if len(fields)>21 and owner!="—":
+            try:
+                ticks=int(fields[11])+int(fields[12])
+                rss=max(0,int(fields[21]))*self.page
+                old=self.old_cpu.get(key)
+                self.owner_cpu[key]=ticks
+                v=self.owners.setdefault(owner,[0,0,0,None])
+                v[0]+=1
+                v[1]+=int(fields[0]=="D")
+                v[2]+=rss
+                if self.dt and old is not None and ticks>=old:
+                    v[3]=(v[3] or 0)+100*(ticks-old)/self.hz/self.dt
+            except (ValueError,OverflowError):
+                pass
         kind=tool(comm)
         if kind not in ("ffmpeg","Plex Transcoder","Plex Media Scanner"):
             return
@@ -189,6 +209,8 @@ class Capture:
 
     def finish(self,changes):
         result={"groups":[[k,t,*v] for (k,t),v in self.groups.items()],"clients":[],"workers":self.workers,"stalls":self.stalls,"missing":self.missing,"limited":self.truncated}
+        result["owners"]=[[k,n,b,round(rss,1),round(cpu,2) if cpu is not None else None]
+                          for k,(n,b,rss,cpu) in self.owners.items()]
         if not any(k=="mergerfs.service" and (r or w) for _,k,r,w in changes):
             return result
         budget=[3072]

@@ -30,6 +30,7 @@ for(const language of ["de","en","pt","fr","es"]){
  data={profile:{source:"auto"},hardware:{cpus:[{part:"Ryzen 7",threads:16}],gpus:[{part:"Radeon",pci:"1002:15e7"}],modules:[{Locator:"DIMM 0",Rank:"1","Type Detail":"Synchronous Unbuffered (Unregistered)"},{Locator:"DIMM 0",Rank:"2","Total Width":"72 bits","Data Width":"64 bits",Size:"16 GB"}]},latest:{ts:10,ram_source:"rapl",ram_w:4,sensors:{"fan RPM":800}},history:[{ts:1},{ts:2}],ram_sources:{legacy:40,manual:1,rapl:2},totals:{},count:2};
 
 data.wakeAudit={count:0,wakes:0,events:[],first:[]};
+data.stability={count:1,incidents:[[3600,4206,false,[[3600,["media"],11,86,8,1,87,65,302,158,[["icewhale-files.service","mediainfo",387,387]]]]]]};
 data.netDrives={drives:[{proto:"SMB",src:"//test/share",n:1,read:1024,write:0,errors:0,peaks:1,plex:1,access:{app:"big-bear-plex"},opened:{app:1}}],stats:{read:2,readTime:500,readMax:700}};
 data.network={links:{eth0:[1000,1,1,1,1,1]},hours:[],peers:[],names:{},labels:{},dock:{foo:[12,23]},ok:true};
 data.latest.activity={diagnosis:{workers:[["worker.service","ffmpeg","524",3.1,50,300,"unknown"]]}};
@@ -47,7 +48,7 @@ assert(JSON.stringify(nodes.saContent.children[0]).includes("PID 524"));
 data.latest.activity.diagnosis.stalls=[];render();
 assert(!JSON.stringify(nodes.saContent.children[0]).includes("PID 524"));
 let tiles=()=>nodes.saContent.children.find(n=>n.className==="sa-grid sa-launchers").children;
-assert.equal(tiles().length,8);
+assert.equal(tiles().length,9);
 if(language==='de')console.log(tiles().map(t=>t.children[1].textContent));
 const items=nodes.saContent.children;
 const lower=items.slice(items.findIndex(n=>n.children===tiles())+1);
@@ -57,17 +58,17 @@ assert.deepEqual(lower.map(n=>n.children[0].textContent),[
  tr("Datenträger-I/O (aktuell)","Disk I/O (current)"),tr("Hardware-Sensoren (Momentaufnahme)","Hardware sensors (snapshot)"),
  word("board"),"CPU","GPU",word("modules")]);
 assert(fs.readFileSync(require("path").join(__dirname,"../static/system-analysis.html"),"utf8").includes('<section id="saProfile" class="sa-panel">'));
-for(let i=0;i<8;i++){
+for(let i=0;i<9;i++){
  const tile=tiles()[i];tile.onclick();assert(detailBox.open);
  assert.equal(activeTitle,tile.children[1].textContent);
  if(i===0)assert(JSON.stringify(detailBox.lastElementChild).includes("reader × 4"));
- if(i===4)assert(JSON.stringify(detailBox.lastElementChild).includes("big-bear-plex"));
- if(i===6)assert(JSON.stringify(detailBox.lastElementChild).includes("ZimaOS Photos") && JSON.stringify(detailBox.lastElementChild).includes(workerRole("stream")));
+ if(i===1)assert(JSON.stringify(detailBox.lastElementChild).includes("387/387"));\n if(i===5)assert(JSON.stringify(detailBox.lastElementChild).includes("big-bear-plex"));
+ if(i===7)assert(JSON.stringify(detailBox.lastElementChild).includes("ZimaOS Photos") && JSON.stringify(detailBox.lastElementChild).includes(workerRole("stream")));
  detailBox.lastElementChild.scrollTop=55;
  render();assert(detailBox.open);assert.equal(detailBox.lastElementChild.scrollTop,55);
  assert.equal(nodes.saScroll.scrollTop,720);
  detailClose.onclick();detailBox.onclose();assert(!detailBox.open);
 }
 }
-console.log("8 tiles x 5 languages OK");
+console.log("9 tiles x 5 languages OK");
 })();`))

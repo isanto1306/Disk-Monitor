@@ -264,6 +264,7 @@ def collect(proc, sys, current, previous, row):
         (k,kind,pid,cpu,duration,start,names.get(k) or apps.get(k) or k)
         for k,kind,pid,cpu,duration,start in data["diagnosis"]["stalls"]))
     baselines = ((row["ts"],devices,counters),)+baselines[:1] if "ts" in row else ()
+    used.update(v[0] for v in data["diagnosis"].get("owners",[]))
     data["apps"] = {k:apps[k] for k in used if k in apps}
     data["names"] = {k:names[k] for k in used if k in names}
     return data
@@ -302,6 +303,8 @@ class Summary:
 
     def result(self):
         used = {key for group in self.by_device.values() for key in group}
+        used.update(self.names)
+        used.update(self.apps)
         used.update(x[2] for e in self.events for x in e[4]+e[5])
         status = {}
         self.names.update({k:v for k,v in container_names(status).items() if k in used})

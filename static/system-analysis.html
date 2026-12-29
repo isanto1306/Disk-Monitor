@@ -130,7 +130,12 @@ body:has(#saDialog[open]) #umPageScrollbarV21{display:none!important}
 #saDialog .wake-first .sa-tablewrap{scrollbar-width:thin}
 #saDialog .wake-first .sa-tablewrap::-webkit-scrollbar{display:block;height:4px}
 
-.sa-launchers{margin-top:12px;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr))}
+.sa-launchers{margin-top:12px;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr))}
+#saDialog button.sa-launch{overflow-wrap:anywhere;min-width:0}
+#saDetail .sa-stability summary{cursor:pointer;padding:12px 0;color:#90bfff;font-weight:600}
+#saDetail .sa-stability .sa-tablewrap{max-height:46vh;overflow:auto}
+#saDetail .sa-stability th{position:sticky;top:0;background:#192733}
+#saDetail .sa-stability td:nth-child(n+11){white-space:normal;min-width:240px}
 #saDialog button.sa-launch{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:6px;padding:9px 10px;font-size:13px;background:#13212c;border:1px solid #354c62;border-radius:11px;font-weight:600;line-height:1.35;overflow-wrap:anywhere}
 #saDialog .sa-launch:is(:hover,:focus-visible){background:#1c3348;border-color:#72adf2;outline:1px solid #72adf2}
 .sa-launch span:first-child{display:flex;justify-content:space-between;align-items:center;color:#8cbfff}
@@ -492,6 +497,44 @@ function knownApp(key,a){
  const apps={"jdownloader2":"JDownloader 2","jdownloader":"JDownloader","scrypted":"Scrypted","uptime-kuma":"Uptime Kuma","music-assistant-server":"Music Assistant","update-monitor":"Update Monitor","disk-monitor":"Disk Monitor","jellyfin":"Jellyfin","emby":"Emby","tautulli":"Tautulli","tdarr":"Tdarr","navidrome":"Navidrome","immich-postgres":"Immich PostgreSQL","immich-redis":"Immich Redis","rss":"RSS","firefox":"Firefox","qbittorrent":"qBittorrent","sonarr":"Sonarr","radarr":"Radarr","lidarr":"Lidarr","komga":"Komga","redis":"Redis","postgres":"PostgreSQL"};
  return Object.hasOwn(apps,name)?apps[name]:"";
 }
+function stabilityView(st,when,service,proc){
+ const t=reportText,title=t("Systemstabilität","System stability","Stabilité du système","Estabilidade do sistema","Estabilidad del sistema");
+ const labels={
+  growth:t("Rascher Anstieg","Rapid rise","Hausse rapide","Subida rápida","Subida rápida"),
+  blocked:t("Blockiert","Blocked","Bloqués","Bloqueados","Bloqueados"),
+  memory:t("Speicherdruck","Memory pressure","Pression mémoire","Pressão de memória","Presión de memoria"),
+  media:t("Viele Medienprozesse","Many media processes","Nombreux processus média","Muitos processos multimédia","Muchos procesos multimedia"),io:"I/O",cpu:"CPU"
+ };
+ const reasons=f=>Object.keys(labels).filter(k=>f?.includes(k)).map(k=>labels[k]).join(", ")||"—";
+ const n=v=>Number.isFinite(v)?String(Math.round(v*10)/10):"—";
+ const limit=v=>v==="max"?"∞":/^\d+$/.test(v)?n(Number(v)):"—";
+ const time=t("Zeit","Time","Heure","Hora","Hora"),svc=t("Dienst","Service","Service","Serviço","Servicio"),process=t("Prozess","Process","Processus","Processo","Proceso");
+ const alert=t("Auffällige Messungen","Flagged samples","Mesures signalées","Medições sinalizadas","Mediciones señaladas");
+ const gap=t("Messlücke","Measurement gap","Lacune","Lacuna","Intervalo sin datos"),boot=t("Neustart","Reboot","Redémarrage","Reinício","Reinicio");
+ const help=t("Warnschwellen je Minute: 32 Medienprozesse oder Anstieg um 16, 16 blockierte Prozesse (D), RAM 90 %, RAM-Druck 10 %, CPU 95 % oder I/O 50 %. Neustart nur bei geänderter Host-Startzeit. ∞ = kein eigenes Limit.",
+ "Per minute: 32 media processes or increase of 16, 16 blocked (D), RAM 90%, memory pressure 10%, CPU 95% or I/O 50%. Reboot requires changed host boot time. ∞ = no unit limit.",
+ "Par minute : 32 processus média ou hausse de 16, 16 bloqués (D), RAM 90 %, pression mémoire 10 %, CPU 95 % ou E/S 50 %. Redémarrage si heure de démarrage modifiée. ∞ = sans limite propre.",
+ "Por minuto: 32 processos multimédia ou aumento de 16, 16 bloqueados (D), RAM 90 %, pressão de memória 10 %, CPU 95 % ou E/S 50 %. Reinício se a hora de arranque mudar. ∞ = sem limite próprio.",
+ "Por minuto: 32 procesos multimedia o aumento de 16, 16 bloqueados (D), RAM 90 %, presión de memoria 10 %, CPU 95 % o E/S 50 %. Reinicio si cambia la hora de arranque. ∞ = sin límite propio.");
+ const monitor=st?.monitor||[];
+ const summary=alert+" · "+n(st?.count)+" · Disk Monitor · Max CPU "+n(monitor[0])+" % · Max RSS "+n(monitor[1])+" MiB · ZimaOS API × "+(monitor[3]?n(monitor[2]):"—");
+ const sections=[];
+ const add=(name,head,rows)=>{if(rows?.length)sections.push([name,head,rows])};
+ const head=[time,"⚠","CPU %","RAM %","Swap GiB","PSI RAM %","iowait %","PSI I/O %","D","FFmpeg",process+" (n / D)",svc+" · Top 3 (n / D / RSS MiB / CPU %)"];
+ const line=([ts,f,c,r,s,m,w,i,b,x,tools=[],owners=[]])=>[when(ts),reasons(f),...[c,r,s,m,w,i,b,x].map(n),tools.map(([k,a,y,z])=>service(k)+" · "+proc(a)+" "+n(y)+"/"+n(z)).join(", ")||"—",owners.map(([k,...v])=>service(k)+" "+v.map(n).join("/")).join(", ")||"—"];
+ for(const [end,start,restarted,rows] of st?.incidents||[]){
+  add((restarted?boot:gap)+" · "+when(end)+" → "+when(start)+" · Δ "+n((start-end)/60)+" min · "+t("Vorher","Before","Avant","Antes","Antes")+" ≤ 30 min",head,rows.map(line));
+ }
+ add(process+" · Max",[svc,process,"Max",time,"Max D",time],st?.maxima?.map(([k,a,x,ts,b,bt])=>[service(k),proc(a),n(x),when(ts),n(b),bt?when(bt):"—"]));
+ add(alert+" ≤ 60",head,st?.alerts?.map(line));
+ add("Δ 10 s · ≤ 180",[time,"RAM %","PSI RAM %","PSI I/O %","D","FFmpeg","MediaInfo","FFprobe"],st?.rapid?.map(([ts,...v])=>[when(ts),...v.map(n)]));
+ add(svc+" · Max · CPU 100 % = 1 "+t("Kern","core","cœur","núcleo","núcleo"),[svc,"Max n","Max D","Σ RSS MiB","CPU %"],st?.owners?.map(([k,...v])=>[service(k),...v.map(n)]));
+ add("systemd · cgroup",[svc,"Max CPU %","Max RAM MiB","Tasks","TasksMax","MemoryMax MiB","CPUQuota %"],st?.services?.map(([k,c,r,l])=>{
+  const [tasks,max,ram,cpu]=l||[],[quota,period]=String(cpu).split(" ");
+  return [service(k),n(c),Number.isFinite(r)?n(r/1048576):"—",limit(tasks),limit(max),ram==="max"?"∞":/^\d+$/.test(ram)?n(Number(ram)/1048576):"—",quota==="max"?"∞":Number(period)>0?n(100*Number(quota)/Number(period)):"—"];
+ }));
+ return {title,summary,help,sections,reasons};
+}
 function driveView(net,share,container){
  const t=reportText,s=net?.stats||{},drives=net?.drives||[];
  const title=t("Netzlaufwerke","Network drives","Lecteurs réseau","Unidades de rede","Unidades de red");
@@ -717,6 +760,11 @@ function buildPrivateReport(d,period,reportID="",privateRows=null,options={}){
  const metrics=[["cpu","CPU %"],["ram_pct","RAM %"],["ram_available","RAM "+t("verfügbar","available","disponible","disponível","disponible")+" GiB"],["swap_gib","Swap GiB"],["iowait","I/O wait %"],["io_pressure","PSI I/O full %"],["memory_pressure","PSI RAM full %"],["cpu_pressure","PSI CPU %"],["ffmpeg","FFmpeg"],["package_w","CPU package W"]];
  grid([t("Messwert","Metric","Mesure","Métrica","Métrica"),avg,"Min","Max","n"],metrics.filter(([k])=>s[k]).map(([k,title])=>[title,num(s[k].avg),num(s[k].min),num(s[k].max),num(s[k].count,0)]));
  const episodes=diag.episodes||[],events=episodes.filter(e=>e.kind==="io").sort((x,y)=>Math.max(y.psi,y.wait)-Math.max(x.psi,x.wait));
+ if(d.stability){
+  const view=stabilityView(d.stability,when,service,process);
+  section(view.title);add(view.summary,view.help,"");
+  for(const [heading,cols,rows] of view.sections){add("#### "+heading,"");grid(cols,rows);add("")}
+ }
  const remote=driveView(d.netDrives,v=>alias("Share",v),k=>service(k));
  if(remote.rows.length){
   section(remote.title);add(remote.help,"");grid(remote.heads,remote.rows);
@@ -1344,6 +1392,10 @@ function renderContent(){
  const health=panel(root,tr("Automatische Systembewertung","Automatic system assessment"));
  const checks=[[tr("CPU","CPU"),stats.cpu?.avg,stats.cpu?.max,75,90],[tr("RAM","RAM"),stats.ram_pct?.avg,stats.ram_pct?.max,80,95],[tr("I/O-Wartezeit","I/O wait"),stats.iowait?.avg,stats.iowait?.max,10,30],[tr("I/O-Druck","I/O pressure"),stats.io_pressure?.avg,stats.io_pressure?.max,10,30],[tr("Speicherdruck","Memory pressure"),stats.memory_pressure?.avg,stats.memory_pressure?.max,1,10],[tr("FFmpeg-Prozesse","FFmpeg processes"),stats.ffmpeg?.avg,stats.ffmpeg?.max,10,25]];
  for(const [name,a,m,w,c] of checks){const level=severity(m,w,c);const line=el("div","sa-line");line.append(el("span","",name+" · Ø "+fmt(a)+" / "+tr("Max ","Max ")+fmt(m)),el("span",level,!Number.isFinite(m)?tr("Keine Daten","Unavailable"):level==="sa-bad"?tr("Kritische Spitze","Critical peak"):level?tr("Erhöhte Spitze","Elevated peak"):tr("Unauffällig","Normal")));health.append(line)}
+ if(r.stability?.flags?.length){
+  const warning=stabilityView(null,null,null,null);
+  health.append(el("p","sa-bad",warning.title+" · "+warning.reasons(r.stability.flags)));
+ }
  const observations=peakDays(data.diagnosis?.days,false);
  if(observations.summary)health.append(el("p","sa-note","I/O ≈ "+observations.summary+" · "+observations.help));
  health.append(el("p","sa-note",tr("Schwellenwerte sind Diagnosehinweise für den gewählten Zeitraum, kein Nachweis eines Defekts. FFmpeg wird systemweit gezählt.","Thresholds are diagnostic hints for the selected period, not proof of failure. FFmpeg is counted system-wide.")));
@@ -1398,6 +1450,14 @@ function openDetail(tile,section,title){
 function buildDetails(root,r){
  root.symbol="M12 2L3 6v6q0 6 9 10 9-4 9-10V6z M8 12l3 3 5-6";
  renderWakeAudit(root,data.wakeAudit);
+ root.symbol="M2 12h4l3-7 5 14 3-7h5 M3 3h18v18H3z";
+ const view=stabilityView(data.stability,ts=>new Date(ts*1000).toLocaleString(locale()),k=>data.activity?.names?.[k]||data.activity?.apps?.[k]||k,x=>x);
+ const box22=panel(root,view.title);
+ box22.append(el("p","sa-note",view.summary),el("p","sa-note",view.help));
+ view.sections.forEach(([heading,cols,rows],i)=>{
+  const area=el("details","sa-stability");
+  area.open=i===0;area.append(el("summary","",heading));table(area,cols,rows);box22.append(area);
+ });
  root.symbol="M8 3h8v6H8z M2 16h8v5H2z M14 16h8v5h-8z M12 9v4 M6 16v-3h12v3";
  renderNetwork(root,data.network,r);
  root.symbol="M3 3h18v6H3z M6 6h1 M12 9v6 M4 15h16 M4 15v4 M20 15v4 M12 15v4";
