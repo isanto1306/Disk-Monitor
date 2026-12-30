@@ -4,6 +4,12 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
+## Beta 23 — Lower polling and write overhead
+
+- Drive status cache now lasts 15 seconds (45 under pressure), timer 120 seconds (300 under pressure). Manual verification and updates retain their bypass. Regular activity checkpoints use compact JSON every 15 seconds. Forced saves are unchanged. After abrupt power loss the last checkpoint can be older.
+- Stability view and private export include API coverage, main process writes and a breakdown of regular and burst SQLite writes. Linux write_bytes measures accounting, not physical disk traffic. Database figures cover the worker thread during transactions including journals and cleanup and overlap with process totals. Values appear on the next sample. Missing counters or older samples do not count as zero. Each row gives its own interval count. CPU is per core.
+- No changes to SMART setup, retention or sampling intervals.
+
 ## Beta 22 — System stability and ZimaOS polling
 
 - Dashboard reads share a serialized cache. Drive status uses a five-second interval and the shared timer uses 60 seconds. After overload detection these increase to 20 and 180 seconds for two minutes. Manual verification and timer updates use fresh reads. The ZimaOS HTTP user agent follows the installed version.
@@ -134,7 +140,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.22`
+- Frontend: `0.32.108-beta.23`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

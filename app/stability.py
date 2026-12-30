@@ -1,5 +1,6 @@
 """Passive overload diagnostics. No drive operations or process control."""
 from collections import Counter, deque
+from contextlib import contextmanager
 from functools import wraps
 from pathlib import Path
 import threading
@@ -23,7 +24,7 @@ def cached(key,load):
     # Only dashboard reads. Serialize discovery and identical concurrent calls.
     with _lock:
         now=time.monotonic()
-        normal,slow=(60,180) if key=="timer" else (5,20)
+        normal,slow=(120,300) if key=="timer" else (15,45)
         when,value=_cache.get(key,(-1e9,None))
         if now-when<(slow if now<_backoff else normal):
             return dict(value)
@@ -53,6 +54,34 @@ def text(p):
         return p.read_text(errors="replace").strip()
     except OSError:
         return ""
+
+
+_writer = threading.local()
+
+
+def written(scope):
+    for line in text(Path("/proc") / scope / "io").splitlines():
+        key, _, value = line.partition(":")
+        if key == "write_bytes" and value.strip().isdigit():
+            return int(value)
+    return None
+
+
+def delta(before, after):
+    if before is not None and after is not None and after >= before:
+        return after - before
+    return None
+
+
+@contextmanager
+def transaction(kind):
+    before = written("thread-self")
+    try:
+        yield
+    finally:
+        amount = delta(before, written("thread-self"))
+        previous = getattr(_writer, kind, 0)
+        setattr(_writer, kind, None if amount is None or previous is None else previous + amount)
 
 
 def reasons(row,previous=None):
@@ -103,6 +132,12 @@ def record(row,current,prev,proc,sys):
         limits[name]=[text(path/file) or None for file in ("pids.current","pids.max","memory.max","cpu.max")]
     a=row.get("activity") or {}
     row["stability"]=dict(flags=flags,boot=boot,self=[cpu,rss,calls],limits=limits)
+    current["written"] = written("self")
+    if row["dt"] and prev and "written" in prev:
+        row["stability"]["writes"] = [
+            delta(prev["written"], current["written"]),
+            getattr(_writer, "samples", None), getattr(_writer, "bursts", 0)]
+    _writer.samples = _writer.bursts = 0
     latest=(now,flags,row.get("ffmpeg"),a.get("blocked"),row.get("ram_pct"),current["mediaCounts"].most_common(3))
 
 
@@ -138,6 +173,7 @@ class Summary:
         self.owners={}
         self.usage={}
         self.monitor=[None,None,0,0]
+        self.writes=[[0,0] for _ in range(3)]
         self.count=0
         self.prior=None
 
@@ -188,6 +224,10 @@ class Summary:
         if st.get("self") and st["self"][2] is not None:
             self.monitor[2]+=st["self"][2]
             self.monitor[3]+=1
+        for pair, amount in zip(self.writes, st.get("writes", [])):
+            if amount is not None:
+                pair[0] += amount
+                pair[1] += 1
         line=[ts,flags,r.get("cpu"),r.get("ram_pct"),r.get("swap_gib"),r.get("memory_pressure"),
               r.get("iowait"),r.get("io_pressure"),a.get("blocked"),r.get("ffmpeg"),media,top]
         while self.window and ts-self.window[0][0]>1800:
@@ -200,4 +240,4 @@ class Summary:
     def result(self):
         return dict(incidents=list(reversed(self.incidents)),alerts=list(reversed(self.alerts)),count=self.count,
                     maxima=sorted(([*k,*v] for k,v in self.maxima.items()),key=lambda x:-x[2])[:60],
-                    owners=[[k,*v] for k,v in self.owners.items()],services=[[k,*v] for k,v in self.usage.items()],monitor=self.monitor)
+                    owners=[[k,*v] for k,v in self.owners.items()],services=[[k,*v] for k,v in self.usage.items()],monitor=self.monitor,writes=self.writes)

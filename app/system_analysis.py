@@ -529,7 +529,7 @@ def worker():
             row = sample()
             rapid=bool(row["stability"]["flags"])
             phase = "cacheError"
-            with connect() as db:
+            with stability.transaction("samples"), connect() as db:
                 db.execute("INSERT OR REPLACE INTO samples VALUES (?,?)",
                            (row["ts"], json.dumps(row, allow_nan=False, separators=(",",":"))))
                 if row["ts"] - last_cleanup > 86400:
@@ -549,8 +549,8 @@ def worker():
                     return
                 try:
                     detail=stability.brief(PROC)
-                    with connect() as db:
-                        db.execute("INSERT OR REPLACE INTO bursts VALUES (?,?)",(detail[0],json.dumps(detail,allow_nan=False)))
+                    with stability.transaction("bursts"), connect() as db:
+                        db.execute("INSERT OR REPLACE INTO bursts VALUES (?,?)",(detail[0],json.dumps(detail,allow_nan=False,separators=(",",":"))))
                 except Exception:
                     LOGGER.warning("Extra stability sample unavailable")
                     break

@@ -520,6 +520,13 @@ function stabilityView(st,when,service,proc){
  const summary=alert+" · "+n(st?.count)+" · Disk Monitor · Max CPU "+n(monitor[0])+" % · Max RSS "+n(monitor[1])+" MiB · ZimaOS API × "+(monitor[3]?n(monitor[2]):"—");
  const sections=[];
  const add=(name,head,rows)=>{if(rows?.length)sections.push([name,head,rows])};
+ const intervals=t("Messintervalle","Sample intervals","Intervalles","Intervalos","Intervalos");
+ const sources=[t("Hauptprozess gesamt","Main process total","Total du processus principal","Total do processo principal","Total del proceso principal"),
+ "SQLite · "+t("Minutenwerte","Minute samples","Mesures par minute","Medições por minuto","Mediciones por minuto"),
+ "SQLite · "+t("Zusatzmessungen","Extra samples","Mesures supplémentaires","Medições adicionais","Mediciones adicionales")];
+ if(monitor[3]) add("ZimaOS API",["API",intervals,"Ø / "+t("Intervall","interval","intervalle","intervalo","intervalo")],[["× "+n(monitor[2]),n(monitor[3]),n(monitor[2]/monitor[3])]]);
+ const writes=(st?.writes||[]).map(([bytes,count],i)=>count?[sources[i],n(bytes/1048576),n(count)]:null).filter(Boolean);
+ add(t("Schreibzugriffe · SQLite im Gesamtwert enthalten","Writes · SQLite included in total","Écritures · SQLite inclus","Escritas · SQLite incluído","Escrituras · SQLite incluido"),[process,"MiB",intervals],writes);
  const head=[time,"⚠","CPU %","RAM %","Swap GiB","PSI RAM %","iowait %","PSI I/O %","D","FFmpeg",process+" (n / D)",svc+" · Top 3 (n / D / RSS MiB / CPU %)"];
  const line=([ts,f,c,r,s,m,w,i,b,x,tools=[],owners=[]])=>[when(ts),reasons(f),...[c,r,s,m,w,i,b,x].map(n),tools.map(([k,a,y,z])=>service(k)+" · "+proc(a)+" "+n(y)+"/"+n(z)).join(", ")||"—",owners.map(([k,...v])=>service(k)+" "+v.map(n).join("/")).join(", ")||"—"];
  for(const [end,start,restarted,rows] of st?.incidents||[]){

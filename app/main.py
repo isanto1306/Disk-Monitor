@@ -314,7 +314,7 @@ PROCESS_ACCESS_DISK_IO_HOLD_SECONDS = 8.0
 
 USB_HDD_ACTIVE_HOLD_SECONDS = 10.0
 
-DISK_ACTIVITY_STATE_SAVE_SECONDS = 5.0
+DISK_ACTIVITY_STATE_SAVE_SECONDS = 15.0
 
 # Filesystem capacity is refreshed every 30 seconds and cached.
 #
@@ -2071,7 +2071,7 @@ def save_disk_activity_state(
             json.dumps(
                 payload,
                 ensure_ascii=False,
-                indent=2
+                separators=(",", ":")
             ),
             encoding="utf-8"
         )
