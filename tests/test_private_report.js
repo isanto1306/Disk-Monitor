@@ -20,6 +20,10 @@ function verify(s){
  fixture.stability.monitor=[5,60,8,2];
  fixture.stability.writes=[[10485760,2],[1048576,2],[0,2]];
  assert(api.buildPrivateReport(fixture,"24h").includes("SQLite"));
+ fixture.stability.version="0.32.108-beta.24";
+ fixture.stability.rates=Array.from({length:13},()=>[1048576,1800]);
+ const measured=api.buildPrivateReport(fixture,"24h");
+ for(const word of ["0.32.108-beta.24","SQLite","SMART Cache","GET","PUT","0 h 30 min","48"])assert(measured.includes(word),word);
  const unc="//"+peer+"/"+secret;
  fixture.netDrives={drives:[{src:unc,proto:"SMB",access:{[docker]:secret},opened:{[docker]:2},n:2,read:4096,write:64,peaks:1,plex:1,errors:0}],stats:{read:2,readTime:500,readMax:700}};
  episode.remote=[[unc,1]];

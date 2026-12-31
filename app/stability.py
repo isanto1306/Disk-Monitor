@@ -14,10 +14,57 @@ latest=None
 MEDIA=("ffmpeg","ffprobe","mediainfo","Plex Transcoder","Plex Media Scanner")
 
 
-def api_call():
+_metrics_lock = threading.Lock()
+WRITE_KEYS = ("smart", "activity", "storage", "history", "energy", "audit")
+API_KEYS = ("status", "timer", "routes", "put")
+_totals = Counter()
+_errors = Counter()
+_cache_lock = threading.Lock()
+_saved = {}
+
+
+@contextmanager
+def account(key):
+    before = written("thread-self")
+    try:
+        yield
+    finally:
+        amount = delta(before, written("thread-self"))
+        with _metrics_lock:
+            if amount is None:
+                _errors[key] += 1
+            else:
+                _totals[key] += amount
+
+
+def save_cache(path, data, key, force=False):
+    import json
+    from hashlib import sha256
+    with _cache_lock:
+        raw = json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+        digest = sha256(raw).digest()
+        # Never skip a forced checkpoint or a missing/replaced file.
+        if not force and path in _saved:
+            try:
+                st = path.stat()
+                if _saved[path] == (digest, st.st_mtime_ns, st.st_ino):
+                    return
+            except OSError:
+                pass
+        with account(key):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(raw)
+            tmp.replace(path)
+            st = path.stat()
+            _saved[path] = (digest, st.st_mtime_ns, st.st_ino)
+
+
+def api_call(kind="routes"):
     global _calls
-    with _lock:
+    with _metrics_lock:
         _calls+=1
+        _totals[kind]+=1
 
 
 def cached(key,load):
@@ -84,6 +131,9 @@ def transaction(kind):
         setattr(_writer, kind, None if amount is None or previous is None else previous + amount)
 
 
+VERSION = text(Path(__file__).with_name("BETA_VERSION")) or text(Path(__file__).resolve().parents[1]/"BETA_VERSION")
+
+
 def reasons(row,previous=None):
     a=row.get("activity") or {}
     groups=(a.get("diagnosis") or {}).get("groups",[])
@@ -115,12 +165,15 @@ def record(row,current,prev,proc,sys):
     if flags:
         _backoff=now+120
     ticks=time.process_time()
-    current["monitor"]=(ticks,_calls)
+    with _metrics_lock:
+        current["monitor"]=(ticks,_calls)
+        totals, errors = _totals.copy(), _errors.copy()
+    current["meters"] = totals, errors
     cpu=calls=None
     if row["dt"] and prev and "monitor" in prev:
         before,n=prev["monitor"]
         cpu=round(100*(ticks-before)/row["dt"],2)
-        calls=_calls-n
+        calls=current["monitor"][1]-n
     rss=next((int(s.split()[1])/1024 for s in text(Path("/proc/self/status")).splitlines() if s.startswith("VmRSS:")),None)
     # Keep only a local boot marker, never expose it in the shared report.
     import hashlib
@@ -137,6 +190,11 @@ def record(row,current,prev,proc,sys):
         row["stability"]["writes"] = [
             delta(prev["written"], current["written"]),
             getattr(_writer, "samples", None), getattr(_writer, "bursts", 0)]
+    if row["dt"] and prev and "meters" in prev:
+        old, missed = prev["meters"]
+        row["stability"]["meters"] = [
+            totals[k]-old[k] if missed[k]==errors[k] else None
+            for k in WRITE_KEYS + API_KEYS]
     _writer.samples = _writer.bursts = 0
     latest=(now,flags,row.get("ffmpeg"),a.get("blocked"),row.get("ram_pct"),current["mediaCounts"].most_common(3))
 
@@ -172,6 +230,7 @@ class Summary:
         self.maxima={}
         self.owners={}
         self.usage={}
+        self.rates = [[0,0] for _ in range(3+len(WRITE_KEYS)+len(API_KEYS))]
         self.monitor=[None,None,0,0]
         self.writes=[[0,0] for _ in range(3)]
         self.count=0
@@ -228,6 +287,13 @@ class Summary:
             if amount is not None:
                 pair[0] += amount
                 pair[1] += 1
+        duration = r.get("dt") or 0
+        if 0 < duration <= 180 and st.get("meters"):
+            values = st.get("writes", []) + st["meters"]
+            for pair, amount in zip(self.rates, values):
+                if amount is not None:
+                    pair[0] += amount
+                    pair[1] += duration
         line=[ts,flags,r.get("cpu"),r.get("ram_pct"),r.get("swap_gib"),r.get("memory_pressure"),
               r.get("iowait"),r.get("io_pressure"),a.get("blocked"),r.get("ffmpeg"),media,top]
         while self.window and ts-self.window[0][0]>1800:
@@ -240,4 +306,4 @@ class Summary:
     def result(self):
         return dict(incidents=list(reversed(self.incidents)),alerts=list(reversed(self.alerts)),count=self.count,
                     maxima=sorted(([*k,*v] for k,v in self.maxima.items()),key=lambda x:-x[2])[:60],
-                    owners=[[k,*v] for k,v in self.owners.items()],services=[[k,*v] for k,v in self.usage.items()],monitor=self.monitor,writes=self.writes)
+                    owners=[[k,*v] for k,v in self.owners.items()],services=[[k,*v] for k,v in self.usage.items()],monitor=self.monitor,writes=self.writes,version=VERSION,rates=self.rates)

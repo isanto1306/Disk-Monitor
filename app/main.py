@@ -459,22 +459,7 @@ def save_smart_cache():
             exist_ok=True
         )
 
-        temp_file = SMART_CACHE_FILE.with_suffix(
-            ".tmp"
-        )
-
-        temp_file.write_text(
-            json.dumps(
-                smart_cache,
-                ensure_ascii=False,
-                indent=2
-            ),
-            encoding="utf-8"
-        )
-
-        temp_file.replace(
-            SMART_CACHE_FILE
-        )
+        stability.save_cache(SMART_CACHE_FILE, smart_cache, "smart")
 
     except Exception:
         pass
@@ -709,24 +694,7 @@ def save_storage_usage_cache():
             exist_ok=True
         )
 
-        temp_file = (
-            STORAGE_USAGE_CACHE_FILE.with_suffix(
-                ".tmp"
-            )
-        )
-
-        temp_file.write_text(
-            json.dumps(
-                storage_usage_cache,
-                ensure_ascii=False,
-                indent=2
-            ),
-            encoding="utf-8"
-        )
-
-        temp_file.replace(
-            STORAGE_USAGE_CACHE_FILE
-        )
+        stability.save_cache(STORAGE_USAGE_CACHE_FILE, storage_usage_cache, "storage")
 
     except Exception:
         pass
@@ -2061,24 +2029,7 @@ def save_disk_activity_state(
                 disk_activity
         }
 
-        temp_file = (
-            DISK_ACTIVITY_STATE_FILE.with_suffix(
-                ".tmp"
-            )
-        )
-
-        temp_file.write_text(
-            json.dumps(
-                payload,
-                ensure_ascii=False,
-                separators=(",", ":")
-            ),
-            encoding="utf-8"
-        )
-
-        temp_file.replace(
-            DISK_ACTIVITY_STATE_FILE
-        )
+        stability.save_cache(DISK_ACTIVITY_STATE_FILE, payload, "activity", force=force)
 
         disk_activity_state_last_save = now
 
@@ -4944,7 +4895,9 @@ def http_get_json(
             }
         )
 
-        stability.api_call()
+        endpoint = url.split("?", 1)[0].rstrip("/")
+        stability.api_call("status" if endpoint.endswith("/disk/sleep/status") else
+                           "timer" if endpoint.endswith("/disk/sleep") else "routes")
         with urlopen(
             request,
             timeout=timeout
@@ -4990,7 +4943,7 @@ def http_put_json(
             }
         )
 
-        stability.api_call()
+        stability.api_call("put")
         with urlopen(
             request,
             timeout=timeout
@@ -8344,7 +8297,7 @@ def smart_history_connect():
 
 def init_smart_history_db():
 
-    with smart_history_connect() as connection:
+    with stability.account("history"), smart_history_connect() as connection:
 
         connection.execute(
             """
@@ -8533,7 +8486,7 @@ def record_smart_history(
         ).isoformat()
     )
 
-    with smart_history_connect() as connection:
+    with stability.account("history"), smart_history_connect() as connection:
 
         connection.execute(
             """
@@ -8708,7 +8661,7 @@ def record_power_energy_sample(
         timezone.utc
     ).isoformat()
 
-    with smart_history_connect() as connection:
+    with stability.account("energy"), smart_history_connect() as connection:
 
         connection.execute(
             """
@@ -9038,7 +8991,7 @@ def prune_smart_history():
         timezone.utc
     ).isoformat()
 
-    with smart_history_connect() as connection:
+    with stability.account("history"), smart_history_connect() as connection:
 
         connection.execute(
             """

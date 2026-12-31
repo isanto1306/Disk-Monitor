@@ -8,14 +8,15 @@ from pathlib import Path
 import json
 import threading
 if __package__:
-    from . import io_activity as io
+    from . import io_activity as io, stability
 else:
-    import io_activity as io
+    import io_activity as io, stability
 
 DB = Path("/app/cache/wake-audit.sqlite3")
 LOG = logging.getLogger(__name__)
 
 
+@stability.account("audit")
 def record(device, reason, operation):
     ts = time.time()
     LOG.info("Disk Monitor %s %s %s", device, reason, operation)
@@ -251,6 +252,7 @@ def discover(event,proc,sys,physical,display,traffic=None):
     return event
 
 
+@stability.account("audit")
 def persist(event):
     db=sqlite3.connect(DB,timeout=1)
     try:
