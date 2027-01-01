@@ -267,7 +267,8 @@ ZIMAOS_LOCAL_STORAGE_FALLBACK = os.getenv(
     "http://127.0.0.1:37819/v2/local_storage"
 ).rstrip("/")
 
-ZIMAOS_ROUTE_CACHE_SECONDS = 60.0
+ZIMAOS_ROUTE_CACHE_SECONDS = 600.0
+_route_lock = threading.Lock()
 
 # Exact standby choices exposed by the ZimaOS UI.
 #
@@ -4994,22 +4995,24 @@ def http_put_json(
         }
 
 
-def discover_zimaos_local_storage(
-    force=False
-):
+def discover_zimaos_local_storage(force=False):
+    with _route_lock:
+        return _discover_storage(force)
+
+
+def _discover_storage(force):
 
     global zimaos_local_storage_base_url
     global zimaos_route_last_refresh
 
-    now = time.time()
+    now = time.monotonic()
 
     if (
-        not force
-        and zimaos_local_storage_base_url
+        zimaos_local_storage_base_url
         and (
             now
             - zimaos_route_last_refresh
-        ) < ZIMAOS_ROUTE_CACHE_SECONDS
+        ) < (30 if force else ZIMAOS_ROUTE_CACHE_SECONDS)
     ):
 
         return zimaos_local_storage_base_url
@@ -8559,7 +8562,8 @@ def record_smart_history(
     return True
 
 
-def record_power_energy_sample(
+def _energy_row(
+    state,
     stable_id,
     device,
     watts,
@@ -8590,7 +8594,7 @@ def record_power_energy_sample(
         else time.time()
     )
 
-    previous = power_energy_last_sample.get(
+    previous = state.get(
         stable_id
     )
 
@@ -8643,7 +8647,7 @@ def record_power_energy_sample(
             interval_seconds = 0.0
             energy_wh = 0.0
 
-    power_energy_last_sample[
+    state[
         stable_id
     ] = {
         "epoch": now_epoch,
@@ -8661,10 +8665,35 @@ def record_power_energy_sample(
         timezone.utc
     ).isoformat()
 
-    with stability.account("energy"), smart_history_connect() as connection:
+    return (
+        stable_id,
+        device,
+        bucket_start,
+        round(
+            energy_wh,
+            8
+        ),
+        round(
+            interval_seconds,
+            3
+        ),
+        round(
+            watts,
+            6
+        ),
+        str(
+            mode
+            or ""
+        ),
+        str(
+            source
+            or ""
+        ),
+        updated_at
+    )
 
-        connection.execute(
-            """
+
+_ENERGY_SQL = """
             INSERT INTO power_energy_history (
                 stable_id,
                 device,
@@ -8696,38 +8725,46 @@ def record_power_energy_sample(
                 last_mode = excluded.last_mode,
                 source = excluded.source,
                 updated_at = excluded.updated_at
-            """,
-            (
-                stable_id,
-                device,
-                bucket_start,
-                round(
-                    energy_wh,
-                    8
-                ),
-                round(
-                    interval_seconds,
-                    3
-                ),
-                round(
-                    watts,
-                    6
-                ),
-                str(
-                    mode
-                    or ""
-                ),
-                str(
-                    source
-                    or ""
-                ),
-                updated_at
-            )
-        )
+            """
 
-        connection.commit()
 
+def _write_energy(rows, state):
+    if rows:
+        with stability.account("energy"), smart_history_connect() as connection:
+            connection.executemany(_ENERGY_SQL, rows)
+    # Advance the integration baseline only after a successful commit.
+    power_energy_last_sample.clear()
+    power_energy_last_sample.update(state)
+
+
+def record_power_energy_sample(stable_id, device, watts, mode, source, recorded_epoch=None):
+    state = power_energy_last_sample.copy()
+    row = _energy_row(state, stable_id, device, watts, mode, source, recorded_epoch)
+    if not row:
+        return False
+    _write_energy([row], state)
     return True
+
+
+def record_energy_batch(disks, epoch):
+    state = {}
+    rows = []
+    for disk in disks:
+        if not isinstance(disk, dict):
+            continue
+        key = disk.get("stable_id")
+        estimate = disk.get("power_estimate")
+        if not key or key in state or not isinstance(estimate, dict) or not estimate.get("available"):
+            continue
+        if key in power_energy_last_sample:
+            state[key] = power_energy_last_sample[key]
+        row = _energy_row(state, key, str(disk.get("device") or ""), estimate.get("watts"),
+                          estimate.get("mode"), estimate.get("source"), epoch)
+        if row:
+            rows.append(row)
+        else:
+            state.pop(key, None)
+    _write_energy(rows, state)
 
 
 def get_power_energy_summary(
@@ -8879,101 +8916,12 @@ async def monitor_power_energy_history():
 
     while True:
 
-        current_stable_ids = set()
-
         try:
-
-            disks = await asyncio.to_thread(
-                get_disks
-            )
-
-            now_epoch = time.time()
-
-            for disk in disks:
-
-                if not isinstance(
-                    disk,
-                    dict
-                ):
-                    continue
-
-                stable_id = disk.get(
-                    "stable_id"
-                )
-
-                if not stable_id:
-                    continue
-
-                current_stable_ids.add(
-                    stable_id
-                )
-
-                estimate = disk.get(
-                    "power_estimate"
-                )
-
-                if (
-                    not isinstance(
-                        estimate,
-                        dict
-                    )
-                    or not estimate.get(
-                        "available"
-                    )
-                ):
-
-                    power_energy_last_sample.pop(
-                        stable_id,
-                        None
-                    )
-                    continue
-
-                watts = estimate.get(
-                    "watts"
-                )
-
-                try:
-                    numeric_watts = float(
-                        watts
-                    )
-                except Exception:
-                    power_energy_last_sample.pop(
-                        stable_id,
-                        None
-                    )
-                    continue
-
-                record_power_energy_sample(
-                    stable_id,
-                    str(
-                        disk.get(
-                            "device"
-                        )
-                        or ""
-                    ),
-                    numeric_watts,
-                    estimate.get(
-                        "mode"
-                    ),
-                    estimate.get(
-                        "source"
-                    ),
-                    recorded_epoch=now_epoch
-                )
-
+            disks = await asyncio.to_thread(get_disks)
+            await asyncio.to_thread(record_energy_batch, disks, time.time())
         except Exception:
-            pass
-
-        for stable_id in list(
-            power_energy_last_sample.keys()
-        ):
-
-            if stable_id not in current_stable_ids:
-
-                power_energy_last_sample.pop(
-                    stable_id,
-                    None
-                )
+            import logging
+            logging.getLogger(__name__).exception("Energy batch failed")
 
         await asyncio.sleep(
             POWER_ENERGY_SAMPLE_SECONDS

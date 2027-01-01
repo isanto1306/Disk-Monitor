@@ -497,7 +497,7 @@ function knownApp(key,a){
  const apps={"jdownloader2":"JDownloader 2","jdownloader":"JDownloader","scrypted":"Scrypted","uptime-kuma":"Uptime Kuma","music-assistant-server":"Music Assistant","update-monitor":"Update Monitor","disk-monitor":"Disk Monitor","jellyfin":"Jellyfin","emby":"Emby","tautulli":"Tautulli","tdarr":"Tdarr","navidrome":"Navidrome","immich-postgres":"Immich PostgreSQL","immich-redis":"Immich Redis","rss":"RSS","firefox":"Firefox","qbittorrent":"qBittorrent","sonarr":"Sonarr","radarr":"Radarr","lidarr":"Lidarr","komga":"Komga","redis":"Redis","postgres":"PostgreSQL"};
  return Object.hasOwn(apps,name)?apps[name]:"";
 }
-function stabilityView(st,when,service,proc){
+function stabilityView(st,when,service,proc,drive=x=>x){
  const t=reportText,title=t("Systemstabilität","System stability","Stabilité du système","Estabilidade do sistema","Estabilidad del sistema");
  const labels={
   growth:t("Rascher Anstieg","Rapid rise","Hausse rapide","Subida rápida","Subida rápida"),
@@ -521,6 +521,17 @@ function stabilityView(st,when,service,proc){
  const summary=(version?"Disk Monitor v"+version+" · ":"")+alert+" · "+n(st?.count)+" · Disk Monitor · Max CPU "+n(monitor[0])+" % · Max RSS "+n(monitor[1])+" MiB · ZimaOS API × "+(monitor[3]?n(monitor[2]):"—");
  const sections=[];
  const add=(name,head,rows)=>{if(rows?.length)sections.push([name,head,rows])};
+ const surgeTitle=t("Starker Anstieg der Medienprozesse","Media process surges","Pics de processus multimédias","Picos de processos multimédia","Picos de procesos multimedia");
+ const recovery=t("Erholung","Recovery","Retour à la normale","Recuperação","Recuperación");
+ const unseen=t("Nicht beobachtet","Not observed","Non observé","Não observada","No observada");
+ add(surgeTitle,[t("Beginn","Start","Début","Início","Inicio"),t("Zuletzt auffällig","Last elevated","Dernier pic","Último pico","Último pico"),recovery,
+ svc+" · "+process+" · Max",t("Gleichzeitige Zugriffe","Concurrent I/O","E/S simultanées","E/S simultâneas","E/S simultáneas")+" · MiB",
+ t("Laufwerk","Drive","Disque","Disco","Disco")+" ≥90% ×","D max","PSI I/O max %"],
+ st?.surges?.map(([start,last,end,workers,drives,busy,blocked,psi])=>[
+ when(start),when(last),end==null?unseen:when(end),
+ workers.map(([k,p,v])=>service(k)+" · "+proc(p)+" × "+n(v)).join(", ")||"—",
+ drives.map(([d,k,v])=>drive(d)+" · "+service(k)+" · "+n(v/1048576)).join(", ")||"—",
+ busy.map(([d,v])=>drive(d)+" × "+n(v)).join(", ")||"—",n(blocked),n(psi)]));
  const intervals=t("Messintervalle","Sample intervals","Intervalles","Intervalos","Intervalos");
  const sources=[t("Hauptprozess gesamt","Main process total","Total du processus principal","Total do processo principal","Total del proceso principal"),
  "SQLite · "+t("Minutenwerte","Minute samples","Mesures par minute","Medições por minuto","Mediciones por minuto"),
@@ -788,7 +799,7 @@ function buildPrivateReport(d,period,reportID="",privateRows=null,options={}){
  grid([t("Messwert","Metric","Mesure","Métrica","Métrica"),avg,"Min","Max","n"],metrics.filter(([k])=>s[k]).map(([k,title])=>[title,num(s[k].avg),num(s[k].min),num(s[k].max),num(s[k].count,0)]));
  const episodes=diag.episodes||[],events=episodes.filter(e=>e.kind==="io").sort((x,y)=>Math.max(y.psi,y.wait)-Math.max(x.psi,x.wait));
  if(d.stability){
-  const view=stabilityView(d.stability,when,service,process);
+  const view=stabilityView(d.stability,when,service,process,drive);
   section(view.title);add(view.summary,view.help,"");
   for(const [heading,cols,rows] of view.sections){add("#### "+heading,"");grid(cols,rows);add("")}
  }

@@ -17,6 +17,7 @@ function verify(s){
 (async()=>{
  fixture.stability={count:1,incidents:[[episode.start,episode.end,true,[[episode.start,["blocked",secret],11,86,8,1,87,65,302,158,[[docker,secret,387,387]],[[secret,10,1,4,50]]]]]],owners:[[secret,10,1,4,50]],services:[[secret,45,23000,["5","max","max","max 100000"]]]};
  assert(api.buildPrivateReport(fixture,"24h").includes("387/387"));
+ fixture.stability.surges=[[episode.start,episode.end,null,[[docker,secret,123]],[[secret,docker,1048576]],[[secret,5]],201,87]];
  fixture.stability.monitor=[5,60,8,2];
  fixture.stability.writes=[[10485760,2],[1048576,2],[0,2]];
  assert(api.buildPrivateReport(fixture,"24h").includes("SQLite"));

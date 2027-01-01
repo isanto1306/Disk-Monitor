@@ -1,5 +1,9 @@
 """Passive overload diagnostics. No drive operations or process control."""
 from collections import Counter, deque
+if __package__:
+    from .io_diagnosis import tool
+else:
+    from io_diagnosis import tool
 from contextlib import contextmanager
 from functools import wraps
 from pathlib import Path
@@ -214,7 +218,7 @@ def brief(proc):
         left,_,tail=text(p/"stat").rpartition(") ")
         if tail.startswith("D "):
             blocked+=1
-        name=left.partition("(")[2]
+        name=tool(left.partition("(")[2])
         if name in MEDIA:
             counts[name]+=1
     ram=round(100*(1-mem["MemAvailable"]/mem["MemTotal"]),2) if mem.get("MemTotal") and "MemAvailable" in mem else None
@@ -230,11 +234,54 @@ class Summary:
         self.maxima={}
         self.owners={}
         self.usage={}
+        self.surges = deque(maxlen=30)
+        self.active = None
         self.rates = [[0,0] for _ in range(3+len(WRITE_KEYS)+len(API_KEYS))]
         self.monitor=[None,None,0,0]
         self.writes=[[0,0] for _ in range(3)]
         self.count=0
         self.prior=None
+
+    def track_surge(self, row, flags, activity, groups):
+        ts = row["ts"]
+        triggered = "growth" in flags or "media" in flags
+        if triggered and self.active is None:
+            self.active = dict(start=ts, last=ts, recovered=None, workers={}, drives=Counter(),
+                               busy=Counter(), blocked=0, pressure=0)
+            self.surges.append(self.active)
+        event = self.active
+        if event is None:
+            return
+        blocked = activity.get("blocked")
+        pressure = row.get("io_pressure")
+        wait = row.get("iowait")
+        if (not triggered and blocked is not None and blocked < 16
+                and pressure is not None and pressure < 20 and wait is not None
+                and wait < 20 and row.get("ffmpeg") is not None
+                and "diagnosis" in activity):
+            event["recovered"] = ts
+            self.active = None
+            return
+        event["last"] = ts
+        event["blocked"] = max(event["blocked"], blocked or 0)
+        event["pressure"] = max(event["pressure"], pressure or 0)
+        for owner, name, count, *_ in groups:
+            if name in MEDIA:
+                key = (owner, name)
+                event["workers"][key] = max(count, event["workers"].get(key, 0))
+        for drive, owner, read, write in activity.get("changes", []):
+            event["drives"][drive, owner] += read + write
+        for drive, info in row.get("disks", {}).items():
+            if (info.get("busy_pct") or 0) >= 90:
+                event["busy"][drive] += 1
+
+    def surge_rows(self):
+        for event in reversed(self.surges):
+            workers = sorted(event["workers"].items(), key=lambda pair: -pair[1])[:5]
+            yield [event["start"], event["last"], event["recovered"],
+                   [[*k, n] for k,n in workers],
+                   [[*k, n] for k,n in event["drives"].most_common(4)],
+                   event["busy"].most_common(4), event["blocked"], event["pressure"]]
 
     def add(self,r):
         ts=r["ts"]
@@ -244,6 +291,7 @@ class Summary:
             end,old=self.last
             reboot=bool(boot and old and boot!=old)
             if reboot or ts-end>150:
+                self.active = None
                 self.incidents.append([end,ts,reboot,list(self.window)])
                 self.window.clear()
                 self.prior=None
@@ -251,6 +299,7 @@ class Summary:
         flags,self.prior=reasons(r,self.prior if r.get("dt") else None)
         a=r.get("activity") or {}
         groups=a.get("diagnosis",{}).get("groups",[])
+        self.track_surge(r, flags, a, groups)
         media=[]
         for k,name,n,b,*_ in groups:
             if name not in MEDIA:
@@ -304,6 +353,6 @@ class Summary:
             self.alerts.append(line)
 
     def result(self):
-        return dict(incidents=list(reversed(self.incidents)),alerts=list(reversed(self.alerts)),count=self.count,
+        return dict(surges=list(self.surge_rows()),incidents=list(reversed(self.incidents)),alerts=list(reversed(self.alerts)),count=self.count,
                     maxima=sorted(([*k,*v] for k,v in self.maxima.items()),key=lambda x:-x[2])[:60],
                     owners=[[k,*v] for k,v in self.owners.items()],services=[[k,*v] for k,v in self.usage.items()],monitor=self.monitor,writes=self.writes,version=VERSION,rates=self.rates)

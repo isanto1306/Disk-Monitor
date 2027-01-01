@@ -4,6 +4,13 @@ Disk Monitor is a self-hosted storage and SMART monitoring dashboard for ZimaOS/
 
 > **Development status:** community project / pre-release. The project is still under active development and hardware behavior can differ between SATA/SAS, NVMe and USB bridge controllers.
 
+## Beta 25 — Energy writes and media process surges
+
+- The energy sampler keeps the 60-second interval, five-minute buckets and existing watt-hour formula. All available drives share one SQLite transaction per round. After a failed transaction the previous integration baseline remains in place. The existing three-minute maximum integration gap still applies.
+- ZimaOS service discovery shares a ten-minute cache. Failed status requests can trigger rediscovery after 30 seconds. Drive status and timer values retain their own refresh schedules.
+- System stability and the private report list up to 30 recent media surges. The first minute with 32 media workers per owner, 32 FFmpeg processes system-wide or a rise of 16 workers per owner starts an episode. Recovery is the first observed minute below those triggers with fewer than 16 blocked tasks and both I/O metrics below 20%. Missing coverage or a reboot can leave recovery unknown.
+- The episode lists peak worker counts, concurrent drive and service I/O, busy drives and pressure. Simultaneous activity alone does not establish a cause. Minute and ten-second samples use the same media name classification. Sampling times still differ. No new disk probes, process termination or resource limits.
+
 ## Beta 24 — Monitor write and API breakdown
 
 The stability panel and private report show the installed version, measured totals, valid elapsed time, hourly rates and projections for 24 hours at the same rate. Detailed tables only use intervals recorded since beta 24. Older samples remain in the original summaries. API attempts are split into drive status, timer reads, service discovery and timer updates. No URLs, paths or device IDs are added.
@@ -148,7 +155,7 @@ Names are refreshed during sampling and when viewing history. Removed containers
 ## Current development versions
 
 - Backend: `0.22.45-beta.1`
-- Frontend: `0.32.108-beta.24`
+- Frontend: `0.32.108-beta.25`
 
 The SMART check dialog updates its labels, progress and results immediately when the interface language changes.
 

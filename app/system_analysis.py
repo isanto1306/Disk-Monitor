@@ -373,7 +373,7 @@ def ffmpeg_data():
     count = threads = rss = 0
     groups = {}
     for d in PROC.iterdir():
-        if not d.name.isdecimal() or not (read(d / "comm") or "").startswith("ffmpeg"):
+        if not d.name.isdecimal() or io_activity.io_diagnosis.tool(read(d / "comm") or "") != "ffmpeg":
             continue
         count += 1
         status = kv(d / "status")
